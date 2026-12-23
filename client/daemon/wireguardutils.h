@@ -7,6 +7,7 @@
 
 #define _WINSOCKAPI_
 
+#include <functional>
 #include <QCoreApplication>
 #include <QHostAddress>
 #include <QObject>
@@ -45,6 +46,10 @@ class WireguardUtils : public QObject {
   virtual bool deleteRoutePrefix(const IPAddress& prefix) = 0;
   
   virtual bool addExclusionRoute(const IPAddress& prefix) = 0;
+#ifdef Q_OS_WIN
+  virtual bool addExclusionRoutes(const QList<IPAddress>& prefixes,
+                          const std::function<bool()>& cancelled) = 0;
+#endif
   virtual bool deleteExclusionRoute(const IPAddress& prefix) = 0;
 
   virtual bool excludeLocalNetworks(const QList<IPAddress>& addresses) = 0;

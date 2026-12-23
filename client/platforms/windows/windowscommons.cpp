@@ -20,8 +20,13 @@
 #include "logger.h"
 #include "platforms/windows/windowsutils.h"
 
+#ifdef AMNEZIA_PORTABLE
+constexpr const char* VPN_NAME = "AmneziaPortable";
+constexpr const char* WIREGUARD_DIR = "AmneziaPortableWG";
+#else
 constexpr const char* VPN_NAME = "AmneziaVPN";
 constexpr const char* WIREGUARD_DIR = "AmneziaWG";
+#endif
 constexpr const char* DATA_DIR = "Data";
 
 namespace {
@@ -134,7 +139,11 @@ int WindowsCommons::VPNAdapterIndex() {
   // For someReason QNetworkInterface::fromName(MozillaVPN) does not work >:(
   auto adapterList = QNetworkInterface::allInterfaces();
   for (const auto& adapter : adapterList) {
+#ifdef AMNEZIA_PORTABLE
+    if (adapter.humanReadableName().contains("AmneziaPortable")) {
+#else
     if (adapter.humanReadableName().contains("AmneziaVPN")) {
+#endif
       return adapter.index();
     }
   }

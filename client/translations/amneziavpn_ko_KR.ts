@@ -7664,4 +7664,26 @@ Remove the server from the app to continue.</source>
         <translation>연결이 활성화된 동안에는 서버를 제거할 수 없습니다</translation>
     </message>
 </context>
+<context>
+    <name>ServerPingButton</name>
+    <message>
+        <source>Refresh ping</source>
+        <translation>핑 새로 고침</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPingLabel</name>
+    <message>
+        <source>No reply</source>
+        <translation>응답 없음</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 ms</translation>
+    </message>
+    <message>
+        <source>VPN on</source>
+        <translation>VPN 켜짐</translation>
+    </message>
+</context>
 </TS>

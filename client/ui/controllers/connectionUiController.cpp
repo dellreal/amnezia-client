@@ -1,3 +1,7 @@
+#ifdef _WIN32
+    #include "core/utils/windowsConnectionTiming.h"
+#endif
+
 #include "connectionUiController.h"
 
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS) || defined(MACOS_NE)
@@ -63,6 +67,9 @@ void ConnectionUiController::onConnectionStateChanged(Vpn::ConnectionState state
 
         m_isConnectionInProgress = false;
         m_isConnected = true;
+#ifdef Q_OS_WIN
+        recordConnectionStage("UI connected");
+#endif
         m_connectionStateText = tr("Connected");
         break;
     }

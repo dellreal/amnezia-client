@@ -76,12 +76,42 @@ if(APPLE AND NOT IOS)
 endif()
 
 
+option(AMNEZIA_PORTABLE "Build the Windows portable client and on-demand helper" OFF)
+if(AMNEZIA_PORTABLE)
+    if(NOT WIN32)
+        message(FATAL_ERROR "Portable mode requires Windows")
+    endif()
+    add_compile_definitions(AMNEZIA_PORTABLE)
+    set(CLIENT_APPLICATION_NAME "AmneziaPortable")
+    set(CLIENT_SERVICE_NAME "AmneziaPortable-helper")
+    set(CLIENT_APP_INSTANCE_NAME "AmneziaPortableInstance")
+    set(CLIENT_KEYCHAIN_NAME "AmneziaPortable-Keychain")
+    set(CLIENT_ORGANIZATION_NAME "AmneziaPortable")
+    set(CLIENT_ENABLE_APP_UPDATES "0")
+endif()
+
 add_subdirectory(client)
 
 if(NOT IOS AND NOT ANDROID AND NOT MACOS_NE)
     add_subdirectory(service)
 endif()
 
-if ((LINUX AND NOT ANDROID) OR (APPLE AND NOT IOS AND NOT MACOS_NE) OR (WIN32))
+if(WIN32)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+    include(InstallRequiredSystemLibraries)
+    if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+        install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}
+            DESTINATION "."
+            COMPONENT AmneziaVPN
+        )
+    else()
+        message(WARNING "MSVC runtime libraries were not found, packages will not ship them")
+    endif()
+endif()
+
+if(AMNEZIA_PORTABLE)
+    set_target_properties(AmneziaVPN PROPERTIES OUTPUT_NAME "AmneziaPortable")
+    set_target_properties(AmneziaVPN-service PROPERTIES OUTPUT_NAME "AmneziaPortable-helper")
+elseif ((LINUX AND NOT ANDROID) OR (APPLE AND NOT IOS AND NOT MACOS_NE) OR (WIN32))
     include(${CMAKE_SOURCE_DIR}/cmake/CPack.cmake)
 endif()

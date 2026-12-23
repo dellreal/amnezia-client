@@ -5,8 +5,17 @@
 
 IpcClient::IpcClient(QObject *parent) : QObject(parent)
 {
+#if defined(AMNEZIA_BUILD_TESTS) && defined(Q_OS_WIN)
+    if (qEnvironmentVariableIsSet("AMNEZIA_OFFLINE_TEST")) return;
+#endif
     m_node.connectToNode(QUrl("local:" + amnezia::getIpcServiceUrl()));
     m_interface.reset(m_node.acquire<IpcInterfaceReplica>());
+#ifdef Q_OS_WIN
+    if (m_interface) {
+        connect(m_interface.data(), &IpcInterfaceReplica::networkChanged, this, &IpcClient::networkChanged);
+        connect(m_interface.data(), &IpcInterfaceReplica::wakeup, this, &IpcClient::networkChanged);
+    }
+#endif
 }
 
 IpcClient& IpcClient::Instance()

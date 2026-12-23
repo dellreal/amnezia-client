@@ -2,6 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#ifdef _WIN32
+    #include "core/utils/windowsConnectionTiming.h"
+#endif
+
 #include "daemon.h"
 
 #include <QCoreApplication>
@@ -110,7 +114,17 @@ bool Daemon::activate(const InterfaceConfig& config) {
     return false;
   }
 
+#ifdef Q_OS_WIN
+  recordConnectionStage("interface start");
+#endif
   prepareActivation(config);
+
+#ifdef Q_OS_WIN
+  const bool creatingInterface = !wgutils()->interfaceExists();
+  auto removeInterface = qScopeGuard([&] {
+    if (creatingInterface && wgutils()->interfaceExists()) wgutils()->deleteInterface();
+  });
+#endif
 
   // Bring up the wireguard interface if not already done.
   if (!wgutils()->interfaceExists()) {
@@ -131,32 +145,73 @@ bool Daemon::activate(const InterfaceConfig& config) {
     }
   }
 
+#ifdef Q_OS_WIN
+  recordConnectionStage("exclusions start", config.m_excludedAddresses.size());
+#endif
   // Configure routing for excluded addresses.
+#ifdef Q_OS_WIN
+  if (!addExclusionRoutes(config.m_excludedAddresses)) return false;
+  auto rollbackExclusions = qScopeGuard([&] {
+    for (const auto& address : config.m_excludedAddresses)
+      delExclusionRoute(IPAddress(address));
+  });
+#else
   for (const QString& i : config.m_excludedAddresses) {
     addExclusionRoute(IPAddress(i));
   }
+#endif
 
+#ifdef Q_OS_WIN
+  recordConnectionStage("peer start");
+#endif
   // Add the peer to this interface.
   if (!wgutils()->updatePeer(config)) {
     logger.error() << "Peer creation failed.";
     return false;
   }
 
+#ifdef Q_OS_WIN
+  QList<IPAddress> addedRoutes;
+  auto rollbackPeer = qScopeGuard([&] {
+    for (const auto& ip : addedRoutes) wgutils()->deleteRoutePrefix(ip);
+    wgutils()->deletePeer(config);
+  });
+  auto rollbackDns = qScopeGuard([&] {
+    if (config.m_hopType != InterfaceConfig::MultiHopEntry)
+      dnsutils()->restoreResolvers();
+  });
+  recordConnectionStage("DNS start");
+#endif
   if (!maybeUpdateResolvers(config)) {
     return false;
   }
 
+#ifdef Q_OS_WIN
+  recordConnectionStage("routes start");
+#endif
   // set routing
   for (const IPAddress& ip : config.m_allowedIPAddressRanges) {
     if (!wgutils()->updateRoutePrefix(ip)) {
-      logger.debug() << "Routing configuration failed for" << ip.toString();
+      logger.error() << "Routing configuration failed";
       return false;
     }
+#ifdef Q_OS_WIN
+    addedRoutes.append(ip);
+#endif
   }
 
+#ifdef Q_OS_WIN
+  recordConnectionStage("routes ready");
+#endif
   bool status = run(Up, config);
   logger.debug() << "Connection status:" << status;
   if (status) {
+#ifdef Q_OS_WIN
+    rollbackDns.dismiss();
+    removeInterface.dismiss();
+    rollbackPeer.dismiss();
+    rollbackExclusions.dismiss();
+#endif
     m_connections[config.m_hopType] = ConnectionState(config);
     m_handshakeTimer.start(HANDSHAKE_POLL_MSEC);
     emit_failure_guard.dismiss();
@@ -208,6 +263,22 @@ bool Daemon::parseStringList(const QJsonObject& obj, const QString& name,
   }
   return true;
 }
+
+#ifdef Q_OS_WIN
+bool Daemon::addExclusionRoutes(const QStringList& addresses) {
+  QHash<IPAddress, int> increments;
+  QList<IPAddress> pending;
+  for (const auto& address : addresses) {
+    IPAddress prefix(address);
+    if (++increments[prefix] == 1 && !m_excludedAddrSet.contains(prefix))
+      pending.append(prefix);
+  }
+  if (!pending.isEmpty() && !wgutils()->addExclusionRoutes(pending, m_cancelActivation)) return false;
+  for (auto it = increments.cbegin(); it != increments.cend(); ++it)
+    m_excludedAddrSet[it.key()] += it.value();
+  return true;
+}
+#endif
 
 bool Daemon::addExclusionRoute(const IPAddress& prefix) {
   if (m_excludedAddrSet.contains(prefix)) {
@@ -546,25 +617,64 @@ bool Daemon::switchServer(const InterfaceConfig& config) {
       m_connections.value(config.m_hopType).m_config;
 
   // Configure routing for new excluded addresses.
+#ifdef Q_OS_WIN
+  if (!addExclusionRoutes(config.m_excludedAddresses)) return false;
+  auto rollbackExclusions = qScopeGuard([&] {
+    for (const auto& address : config.m_excludedAddresses)
+      delExclusionRoute(IPAddress(address));
+  });
+#else
   for (const QString& i : config.m_excludedAddresses) {
     addExclusionRoute(IPAddress(i));
   }
+#endif
 
   // Activate the new peer and its routes.
   if (!wgutils()->updatePeer(config)) {
     logger.error() << "Server switch failed to update the wireguard interface";
     return false;
   }
+#ifdef Q_OS_WIN
+  const bool samePeer = config.m_serverPublicKey == lastConfig.m_serverPublicKey;
+  auto releasePreviousEndpoint = [&] {
+    if (lastConfig.m_hopType == InterfaceConfig::MultiHopExit) return;
+    for (const auto& address : {lastConfig.m_serverIpv4AddrIn, lastConfig.m_serverIpv6AddrIn}) {
+      if (!address.isEmpty()) wgutils()->deleteExclusionRoute(IPAddress(address));
+    }
+  };
+  QList<IPAddress> addedRoutes;
+  auto rollbackPeer = qScopeGuard([&] {
+    for (const auto& ip : addedRoutes) wgutils()->deleteRoutePrefix(ip);
+    wgutils()->deletePeer(config);
+    if (samePeer && wgutils()->updatePeer(lastConfig)) releasePreviousEndpoint();
+  });
+#endif
   for (const IPAddress& ip : config.m_allowedIPAddressRanges) {
     if (!wgutils()->updateRoutePrefix(ip)) {
       logger.error() << "Server switch failed to update the routing table";
+#ifdef Q_OS_WIN
+      return false;
+#else
       break;
+#endif
     }
+#ifdef Q_OS_WIN
+    if (!lastConfig.m_allowedIPAddressRanges.contains(ip)) addedRoutes.append(ip);
+#endif
   }
 
+#ifdef Q_OS_WIN
+  if (samePeer) releasePreviousEndpoint();
+  rollbackPeer.dismiss();
+  rollbackExclusions.dismiss();
+#endif
   // Remove routing entries for the old peer.
   for (const QString& i : lastConfig.m_excludedAddresses) {
+#ifdef Q_OS_WIN
+    delExclusionRoute(IPAddress(i));
+#else
     delExclusionRoute(QHostAddress(i));
+#endif
   }
   for (const IPAddress& ip : lastConfig.m_allowedIPAddressRanges) {
     if (!config.m_allowedIPAddressRanges.contains(ip)) {
@@ -626,7 +736,7 @@ void Daemon::checkHandshake() {
     if (connection.m_date.isValid()) {
       continue;
     }
-    logger.debug() << "awaiting" << config.m_serverPublicKey;
+    logger.debug() << "Awaiting handshake";
 
     // Check if the handshake has completed.
     for (const WireguardUtils::PeerStatus& status : peers) {
@@ -635,6 +745,9 @@ void Daemon::checkHandshake() {
       }
       if (status.m_handshake != 0) {
         connection.m_date.setMSecsSinceEpoch(status.m_handshake);
+#ifdef Q_OS_WIN
+        recordConnectionStage("first handshake");
+#endif
         emit connected(status.m_pubkey);
       }
     }

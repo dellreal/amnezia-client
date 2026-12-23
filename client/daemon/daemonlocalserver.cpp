@@ -3,6 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "daemonlocalserver.h"
+#ifdef AMNEZIA_PORTABLE
+#include "../../common/portableSession.h"
+#endif
 
 #include <QDir>
 #include <QFileInfo>
@@ -32,7 +35,11 @@ DaemonLocalServer::DaemonLocalServer(QObject* parent) : QObject(parent) {
 DaemonLocalServer::~DaemonLocalServer() { MZ_COUNT_DTOR(DaemonLocalServer); }
 
 bool DaemonLocalServer::initialize() {
+#ifdef AMNEZIA_PORTABLE
+  m_server.setSocketOptions(QLocalServer::UserAccessOption);
+#else
   m_server.setSocketOptions(QLocalServer::WorldAccessOption);
+#endif
 
   QString path = daemonPath();
   logger.debug() << "Server path:" << path;
@@ -67,7 +74,11 @@ bool DaemonLocalServer::initialize() {
 
 QString DaemonLocalServer::daemonPath() const {
 #if defined(MZ_WINDOWS)
+#ifdef AMNEZIA_PORTABLE
+  return portable::daemonPath();
+#else
   return "\\\\.\\pipe\\amneziavpn";
+#endif
 #endif
 #if defined(MZ_MACOS) || defined(MZ_LINUX)
   QDir dir("/var/run");

@@ -21,6 +21,7 @@ class DnsUtilsWindows final : public DnsUtils {
   virtual ~DnsUtilsWindows();
   bool updateResolvers(const QString& ifname,
                        const QList<QHostAddress>& resolvers) override;
+  bool updateResolversForLuid(quint64 luid, const QList<QHostAddress>& resolvers);
   bool restoreResolvers() override;
 
  private:

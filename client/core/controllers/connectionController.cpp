@@ -1,4 +1,13 @@
 #include "connectionController.h"
+#ifdef AMNEZIA_PORTABLE
+#include "../../../common/portableSession.h"
+#include <QDir>
+#include <QScopeGuard>
+#include <QDeadlineTimer>
+#include <QLocalSocket>
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 #include <QJsonDocument>
 
@@ -100,9 +109,11 @@ ErrorCode ConnectionController::isConnectionSupported(const QString &serverId) c
         return ErrorCode::InternalError;
     }
 
+#ifndef AMNEZIA_PORTABLE
     if (!isServiceReady()) {
         return ErrorCode::AmneziaServiceNotRunning;
     }
+#endif
 
     const serverConfigUtils::ConfigType kind = m_serversRepository->serverKind(serverId);
     if (serverConfigUtils::isLegacyApiSubscription(kind)) {
@@ -208,6 +219,13 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
 
 ErrorCode ConnectionController::openConnection(const QString &serverId)
 {
+#ifdef AMNEZIA_PORTABLE
+    if (m_appSettingsRepository->isAppsSplitTunnelingEnabled())
+        return ErrorCode::NotSupportedOnThisPlatform;
+    if (!isServiceReady())
+        return ErrorCode::AmneziaServiceNotRunning;
+
+#endif
     QJsonObject vpnConfiguration;
     DockerContainer container;
 
@@ -315,7 +333,38 @@ QJsonObject ConnectionController::createConnectionConfiguration(const QPair<QStr
 
 bool ConnectionController::isServiceReady() const
 {
-#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS) && !defined(MACOS_NE)
+#ifdef AMNEZIA_PORTABLE
+    if (portable::originalInUse())
+        return false;
+    auto ready = [] {
+        QLocalSocket probe;
+        probe.connectToServer(portable::daemonPath());
+        return probe.waitForConnected(100);
+    };
+    if (ready())
+        return true;
+
+    const auto file = QDir::toNativeSeparators(Utils::executable(SERVICE_NAME, true));
+    const auto directory = QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
+    const QString arguments = QStringLiteral("--portable ") + portable::sessionId();
+    SHELLEXECUTEINFOW request{};
+    request.cbSize = sizeof(request);
+    request.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    request.lpVerb = L"runas";
+    request.lpFile = reinterpret_cast<const wchar_t *>(file.utf16());
+    request.lpDirectory = reinterpret_cast<const wchar_t *>(directory.utf16());
+    request.lpParameters = reinterpret_cast<const wchar_t *>(arguments.utf16());
+    request.nShow = SW_HIDE;
+    if (!ShellExecuteExW(&request) || !request.hProcess)
+        return false;
+    auto close = qScopeGuard([&] { CloseHandle(request.hProcess); });
+    QDeadlineTimer timeout(6000);
+    while (!timeout.hasExpired() && WaitForSingleObject(request.hProcess, 50) == WAIT_TIMEOUT) {
+        if (ready())
+            return true;
+    }
+    return false;
+#elif !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS) && !defined(MACOS_NE)
     return Utils::processIsRunning(Utils::executable(SERVICE_NAME, false), true);
 #else
     return true;

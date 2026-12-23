@@ -20,7 +20,9 @@
 
 #include <exception>
 
-#ifdef Q_OS_MACOS
+#ifdef Q_OS_WIN
+    #include <QUuid>
+#elif defined(Q_OS_MACOS)
 static const QString tunName = "utun22";
 #else
 static const QString tunName = "tun2";
@@ -68,6 +70,7 @@ XrayProtocol::~XrayProtocol()
 ErrorCode XrayProtocol::start()
 {
     resetStopGuard();
+    m_tun2socksRetryCount = 0;
 
     qDebug() << "XrayProtocol::start()";
 
@@ -100,7 +103,9 @@ ErrorCode XrayProtocol::start()
                     return ErrorCode::XrayExecutableCrashed;
                 }
                 m_xrayToken = xrayStart.returnValue();
-                return startTun2Socks();
+                const auto error = startTun2Socks();
+                if (error != ErrorCode::NoError) stop();
+                return error;
             },
             []() { return ErrorCode::AmneziaServiceConnectionFailed; });
 }
@@ -111,9 +116,11 @@ void XrayProtocol::stop()
         return;
     }
 
+    ++m_attempt;
     qDebug() << "XrayProtocol::stop()";
 
     IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> iface) {
+#ifndef Q_OS_WIN
         auto disableKillSwitch = iface->disableKillSwitch();
         if (!disableKillSwitch.waitForFinished() || !disableKillSwitch.returnValue())
             qWarning() << "Failed to disable killswitch";
@@ -130,6 +137,7 @@ void XrayProtocol::stop()
         if (!deleteTun.waitForFinished() || !deleteTun.returnValue())
             qWarning() << "Failed to delete tun";
 
+#endif
         auto xrayStop = iface->xrayStopOwned(m_xrayToken);
         if (!xrayStop.waitForFinished() || !xrayStop.returnValue())
             qWarning() << "Failed to stop xray";
@@ -150,6 +158,9 @@ void XrayProtocol::stop()
         // terminate does not do anything useful on Windows
         // so just kill the process
         m_tun2socksProcess->kill();
+        auto stopped = m_tun2socksProcess->waitForFinished(1500);
+        if (!stopped.waitForFinished(2000))
+            qWarning() << "TUN stop acknowledgement timeout";
 #endif
 
         m_tun2socksProcess->close();
@@ -162,19 +173,39 @@ void XrayProtocol::stop()
 ErrorCode XrayProtocol::startTun2Socks()
 {
     m_tun2socksProcess = IpcClient::CreatePrivilegedProcess();
-    if (!m_tun2socksProcess->waitForSource()) {
+    if (!m_tun2socksProcess || !m_tun2socksProcess->waitForSource()) {
         return ErrorCode::AmneziaServiceConnectionFailed;
     }
 
     const QString proxyUrl = QString("socks5://%1:%2@127.0.0.1:%3").arg(m_socksUser, m_socksPassword, QString::number(m_socksPort));
 
+    const auto attempt = ++m_attempt;
+#ifdef Q_OS_WIN
+    m_stackReady = false;
+    m_startOutput.clear();
+    QTimer::singleShot(15000, this, [this, attempt] {
+        if (attempt == m_attempt && connectionState() != Vpn::ConnectionState::Connected) {
+            qCritical() << "TUN startup timeout";
+            stop();
+            setLastError(ErrorCode::InternalError);
+        }
+    });
+    tunName = QStringLiteral("amn-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    connect(m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::errorOccurred, this,
+            [this, attempt](QProcess::ProcessError error) {
+                if (attempt == m_attempt && error == QProcess::FailedToStart) {
+                    stop();
+                    setLastError(ErrorCode::Tun2SockExecutableCrashed);
+                }
+            }, Qt::QueuedConnection);
+#endif
     m_tun2socksProcess->setProgram(PermittedProcess::Tun2Socks);
     m_tun2socksProcess->setArguments({ "-device", QString("tun://%1").arg(tunName), "-proxy", proxyUrl });
 
     connect(
             m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::readyReadStandardError, this, 
-            [this]() {
-                if (!m_tun2socksProcess) {
+            [this, attempt]() {
+                if (attempt != m_attempt || !m_tun2socksProcess) {
                     return;
                 }
 
@@ -184,27 +215,37 @@ ErrorCode XrayProtocol::startTun2Socks()
                     return;
                 }
 
+                if (attempt != m_attempt || !m_tun2socksProcess) return;
+#ifdef Q_OS_WIN
+                if (m_stackReady) return;
+                m_startOutput = (m_startOutput + readAllStandardError.returnValue()).right(8192);
+                const auto &line = m_startOutput;
+#else
                 const QString line = readAllStandardError.returnValue();
-
-                if (!line.contains("[TCP]") && !line.contains("[UDP]"))
-                    qDebug() << "[tun2socks]:" << line;
-
+#endif
                 if (line.contains("[STACK] tun://") && line.contains("<-> socks5://")) {
-                    disconnect(m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::readyReadStandardOutput, this, nullptr);
+#ifdef Q_OS_WIN
+                    m_stackReady = true;
+                    m_startOutput.clear();
+#endif
 
                     if (ErrorCode res = setupRouting(); res != ErrorCode::NoError) {
                         stop();
                         setLastError(res);
-                    } else {
+                    }
+#ifndef Q_OS_WIN
+                    else {
                         setConnectionState(Vpn::ConnectionState::Connected);
                     }
+#endif
                 }
             },
             Qt::QueuedConnection);
 
     connect(
             m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::finished, this,
-            [this](int exitCode, QProcess::ExitStatus exitStatus) {
+            [this, attempt](int exitCode, QProcess::ExitStatus exitStatus) {
+                if (attempt != m_attempt) return;
                 // Check stdout for "resource busy" — the TUN device was not yet released
                 // by the previous tun2socks instance. Retry after a short delay.
                 bool resourceBusy = false;
@@ -215,13 +256,15 @@ ErrorCode XrayProtocol::startTun2Socks()
                     }
                 }
 
+                if (attempt != m_attempt) return;
                 if (resourceBusy && m_tun2socksRetryCount < maxTun2SocksRetries) {
                     m_tun2socksRetryCount++;
                     qWarning() << QString("Tun2socks: TUN resource busy, retrying (%1/%2) in %3ms...")
                                       .arg(m_tun2socksRetryCount)
                                       .arg(maxTun2SocksRetries)
                                       .arg(tun2socksRetryDelayMs);
-                    QTimer::singleShot(tun2socksRetryDelayMs, this, [this]() {
+                    QTimer::singleShot(tun2socksRetryDelayMs, this, [this, attempt]() {
+                        if (attempt != m_attempt) return;
                         if (ErrorCode err = startTun2Socks(); err != ErrorCode::NoError) {
                             stop();
                             setLastError(err);
@@ -251,8 +294,28 @@ ErrorCode XrayProtocol::setupRouting()
     return IpcClient::withInterface(
             [this](QSharedPointer<IpcInterfaceReplica> iface) -> ErrorCode {
 #ifdef Q_OS_WIN
-                const int inetAdapterIndex = NetworkUtilities::AdapterIndexTo(QHostAddress(m_remoteAddress));
-#endif
+                const auto attempt = m_attempt;
+                const auto token = m_xrayToken;
+                connect(iface.data(), &IpcInterfaceReplica::xrayTunReady, m_tun2socksProcess.data(),
+                        [this, attempt, token](qint64 owner, bool ready) {
+                            if (attempt != m_attempt || owner != token || token != m_xrayToken) return;
+                            if (!ready) {
+                                stop();
+                                setLastError(ErrorCode::InternalError);
+                                return;
+                            }
+                            setConnectionState(Vpn::ConnectionState::Connected);
+                        }, Qt::QueuedConnection);
+                QJsonObject policy;
+                for (const auto &key : { "dns1", "dns2", "splitTunnelType", "splitTunnelSites", "splitTunnelApps",
+                                         "allowedDnsServers", "killSwitchOption" })
+                    policy.insert(key, m_rawConfig.value(key));
+                policy.insert("vpnServer", m_remoteAddress);
+                policy.insert("inetAdapterIndex", NetworkUtilities::AdapterIndexTo(QHostAddress(m_remoteAddress)));
+                auto accepted = iface->prepareXrayTun(token, tunName, policy, m_dnsServers);
+                if (!accepted.waitForFinished() || !accepted.returnValue())
+                    return ErrorCode::InternalError;
+#else
                 auto createTun = iface->createTun(tunName, amnezia::protocols::xray::defaultLocalAddr);
                 if (!createTun.waitForFinished() || !createTun.returnValue()) {
                     qCritical() << "Failed to assign IP address for TUN";
@@ -265,18 +328,7 @@ ErrorCode XrayProtocol::setupRouting()
                     return ErrorCode::InternalError;
                 }
 
-#ifdef Q_OS_WIN
-                int vpnAdapterIndex = -1;
-                QList<QNetworkInterface> netInterfaces = QNetworkInterface::allInterfaces();
-                for (auto &netInterface : netInterfaces) {
-                    for (auto &address : netInterface.addressEntries()) {
-                        if (m_vpnLocalAddress == address.ip().toString())
-                            vpnAdapterIndex = netInterface.index();
-                    }
-                }
-#else
                 static const int vpnAdapterIndex = 0;
-#endif
                 const bool killSwitchEnabled = QVariant(m_rawConfig.value(configKey::killSwitchOption).toString()).toBool();
                 if (killSwitchEnabled) {
                     if (vpnAdapterIndex != -1) {
@@ -309,21 +361,6 @@ ErrorCode XrayProtocol::setupRouting()
                     return ErrorCode::InternalError;
                 }
 
-#ifdef Q_OS_WIN
-                if (inetAdapterIndex != -1 && vpnAdapterIndex != -1) {
-                    QJsonObject config = m_rawConfig;
-                    config.insert("inetAdapterIndex", inetAdapterIndex);
-                    config.insert("vpnAdapterIndex", vpnAdapterIndex);
-                    config.insert("vpnGateway", m_vpnGateway);
-                    config.insert("vpnServer", m_remoteAddress);
-
-                    auto enablePeerTraffic = iface->enablePeerTraffic(config);
-                    if (!enablePeerTraffic.waitForFinished() || !enablePeerTraffic.returnValue()) {
-                        qCritical() << "Failed to enable peer traffic";
-                        return ErrorCode::InternalError;
-                    }
-                } else
-                    qWarning() << "Failed to get adapter indexes. Split-tunneling disabled";
 #endif
                 return ErrorCode::NoError;
             },

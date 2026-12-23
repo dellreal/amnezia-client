@@ -1,5 +1,7 @@
 # Amnezia VPN
 
+**Dellreal Windows fork** · [Portable and installer builds, signing and limitations](deploy/WINDOWS_DELLREAL.md)
+
 ### _The best client for self-hosted VPN_
 
 

@@ -7667,4 +7667,26 @@ Remove the server from the app to continue.</source>
         <translation>چالو کنکشن کے دوران سرور کو ہٹایا نہیں جا سکتا</translation>
     </message>
 </context>
+<context>
+    <name>ServerPingButton</name>
+    <message>
+        <source>Refresh ping</source>
+        <translation>پنگ تازہ کریں</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPingLabel</name>
+    <message>
+        <source>No reply</source>
+        <translation>کوئی جواب نہیں</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 ملی سیکنڈ</translation>
+    </message>
+    <message>
+        <source>VPN on</source>
+        <translation>VPN فعال</translation>
+    </message>
+</context>
 </TS>

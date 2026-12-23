@@ -48,13 +48,20 @@ bool DnsUtilsWindows::updateResolvers(const QString& ifname,
     logger.error() << "Failed to resolve LUID for" << ifname;
     return false;
   }
+  return updateResolversForLuid(entry.InterfaceLuid.Value, resolvers);
+}
+
+bool DnsUtilsWindows::updateResolversForLuid(
+    quint64 luid, const QList<QHostAddress>& resolvers) {
+  MIB_IF_ROW2 entry{};
+  entry.InterfaceLuid.Value = luid;
   if (GetIfEntry2(&entry) != NO_ERROR) {
-    logger.error() << "Failed to resolve interface for" << ifname;
+    logger.error() << "Failed to resolve DNS interface";
     return false;
   }
   m_luid = entry.InterfaceLuid.Value;
 
-  logger.debug() << "Configuring DNS for" << ifname;
+  logger.debug() << "Configuring DNS";
   if (m_setInterfaceDnsSettingsProcAddr == nullptr) {
     return updateResolversNetsh(entry.InterfaceIndex, resolvers);
   }
@@ -162,11 +169,12 @@ bool DnsUtilsWindows::restoreResolvers() {
     return true;
   }
 
-  MIB_IF_ROW2 entry;
+  MIB_IF_ROW2 entry{};
   DWORD error;
   entry.InterfaceLuid.Value = m_luid;
   error = GetIfEntry2(&entry);
-  if (error == ERROR_FILE_NOT_FOUND) {
+  if (error == ERROR_FILE_NOT_FOUND || error == ERROR_NOT_FOUND) {
+    m_luid = 0;
     // If the interface no longer exists, there is nothing to restore.
     return true;
   }
@@ -175,9 +183,9 @@ bool DnsUtilsWindows::restoreResolvers() {
     return false;
   }
 
-  QList<QHostAddress> empty;
-  if (m_setInterfaceDnsSettingsProcAddr == nullptr) {
-    return updateResolversNetsh(entry.InterfaceIndex, empty);
-  }
-  return updateResolversWin32(entry.InterfaceGuid, empty);
+  const bool restored = m_setInterfaceDnsSettingsProcAddr == nullptr
+                          ? updateResolversNetsh(entry.InterfaceIndex, {})
+                          : updateResolversWin32(entry.InterfaceGuid, {});
+  if (restored) m_luid = 0;
+  return restored;
 }

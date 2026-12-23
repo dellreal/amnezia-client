@@ -47,6 +47,7 @@ public:
         return onSuccess(iface);
     }
 signals:
+    void networkChanged();
 
 private:
     QRemoteObjectNode m_node;

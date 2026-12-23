@@ -1,6 +1,8 @@
 #include "serverDescription.h"
 
 #include <QMap>
+#include <QJsonDocument>
+#include <QRegularExpression>
 
 #include "core/utils/serverConfigUtils.h"
 #include "core/utils/constants/apiKeys.h"
@@ -27,12 +29,56 @@ bool computeHasInstalledVpnContainers(const QMap<DockerContainer, ContainerConfi
     return false;
 }
 
+#ifdef Q_OS_WIN
+QString latencyEndpoint(const ContainerConfig &container, DockerContainer type, const QString &fallback)
+{
+    auto wireguard = [](const auto &client) {
+        if (!client.cascadeEndpoint.isEmpty()) return client.cascadeEndpoint;
+        static const QRegularExpression endpoint(QStringLiteral(R"((?im)^\s*Endpoint\s*=\s*(?:\[([^\]]+)\]|([^:\s]+)):\d+)"));
+        const auto match = endpoint.match(client.nativeConfig);
+        return match.hasMatch() ? match.captured(match.captured(1).isEmpty() ? 2 : 1) : client.hostName;
+    };
+    if (const auto *awg = container.getAwgProtocolConfig(); awg && awg->clientConfig)
+        return wireguard(*awg->clientConfig);
+    if (const auto *wg = container.getWireGuardProtocolConfig(); wg && wg->clientConfig)
+        return wireguard(*wg->clientConfig);
+    if (const auto *xray = container.getXrayProtocolConfig(); xray && xray->clientConfig) {
+        const auto json = QJsonDocument::fromJson(xray->clientConfig->nativeConfig.toUtf8()).object();
+        const auto inputs = XrayClientOutboundInputs::fromClientNativeJson(json);
+        return inputs ? inputs->serverAddress : QString();
+    }
+    if (type == DockerContainer::OpenVpn) {
+        if (const auto *vpn = container.getOpenVpnProtocolConfig(); vpn && vpn->clientConfig) {
+            static const QRegularExpression remote(QStringLiteral(R"((?im)^\s*remote\s+([^\s]+))"));
+            auto matches = remote.globalMatch(vpn->clientConfig->nativeConfig);
+            if (!matches.hasNext()) return {};
+            const auto first = matches.next().captured(1);
+            while (matches.hasNext())
+                if (matches.next().captured(1) != first) return {};
+            return first;
+        }
+    }
+    if (ContainerUtils::containerService(type) == ServiceType::Vpn || type == DockerContainer::SSXray)
+        return fallback;
+    return {};
+}
+#endif
+
 template <typename T>
 ServerDescription buildBaseDescription(const T &server)
 {
     ServerDescription row;
     row.hostName = server.hostName;
     row.defaultContainer = server.defaultContainer;
+#ifdef Q_OS_WIN
+    const auto it = server.containers.constFind(server.defaultContainer);
+    if (it != server.containers.cend()) {
+        QString fallback;
+        if constexpr (std::is_same_v<T, SelfHostedAdminServerConfig> || std::is_same_v<T, SelfHostedUserServerConfig>)
+            fallback = server.hostName;
+        row.latencyHost = latencyEndpoint(it.value(), server.defaultContainer, fallback).trimmed().toLower();
+    }
+#endif
     row.primaryDnsIsAmnezia = (server.dns1 == protocols::dns::amneziaDnsIp);
     row.hasInstalledVpnContainers = computeHasInstalledVpnContainers(server.containers);
     return row;

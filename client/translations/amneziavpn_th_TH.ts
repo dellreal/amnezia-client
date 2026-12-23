@@ -7664,4 +7664,26 @@ Remove the server from the app to continue.</source>
         <translation>ไม่สามารถลบเซิร์ฟเวอร์ระหว่างการเชื่อมต่อที่ใช้งานอยู่ได้</translation>
     </message>
 </context>
+<context>
+    <name>ServerPingButton</name>
+    <message>
+        <source>Refresh ping</source>
+        <translation>รีเฟรชค่าปิง</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPingLabel</name>
+    <message>
+        <source>No reply</source>
+        <translation>ไม่มีการตอบกลับ</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 มิลลิวินาที</translation>
+    </message>
+    <message>
+        <source>VPN on</source>
+        <translation>เปิด VPN</translation>
+    </message>
+</context>
 </TS>

@@ -21,6 +21,10 @@
 
 #ifdef Q_OS_WIN
     #include "tapcontroller_win.h"
+    #include "router_win.h"
+    #include "winTunReady.h"
+    #include "core/utils/constants/protocolConstants.h"
+    #include <QtConcurrent>
 #endif
 
 
@@ -39,7 +43,11 @@ int IpcServer::createPrivilegedProcess()
 
     ProcessDescriptor pd(this);
 
+#ifdef AMNEZIA_PORTABLE
+    pd.localServer->setSocketOptions(QLocalServer::UserAccessOption);
+#else
     pd.localServer->setSocketOptions(QLocalServer::WorldAccessOption);
+#endif
 
     if (!pd.localServer->listen(amnezia::getIpcProcessUrl(m_localpid))) {
         qDebug() << QString("Unable to start the server: %1.").arg(pd.localServer->errorString());
@@ -47,18 +55,30 @@ int IpcServer::createPrivilegedProcess()
     }
 
     // Make sure any connections are handed to QtRO
-    QObject::connect(pd.localServer.data(), &QLocalServer::newConnection, this, [pd]() {
-        qDebug() << "IpcServer new connection";
-        if (pd.serverNode) {
-            pd.serverNode->addHostSideConnection(pd.localServer->nextPendingConnection());
-            pd.serverNode->enableRemoting(pd.ipcProcess.data());
-        }
+    const int id = m_localpid;
+    connect(pd.localServer.data(), &QLocalServer::newConnection, this, [this, id] {
+        const auto it = m_processes.constFind(id);
+        if (it == m_processes.cend()) return;
+        const auto process = it.value();
+        auto *socket = process.localServer->nextPendingConnection();
+        if (!socket) return;
+#ifdef Q_OS_WIN
+        connect(process.ipcProcess.data(), &IpcServerProcess::started, process.localServer.data(),
+                [child = process.ipcProcess.data(), listener = process.localServer.data()] {
+                    if (child->isTunnel()) listener->close();
+                });
+        connect(socket, &QLocalSocket::disconnected, this, [this, id] {
+            auto it = m_processes.find(id);
+            if (it == m_processes.end()) return;
+            if (!it->ipcProcess->isTunnel()) return;
+            if (m_tunChild == it->ipcProcess.data()) xrayStopOwned(m_tunToken);
+            it->ipcProcess->stopTunnel();
+            m_processes.erase(it);
+        }, Qt::QueuedConnection);
+#endif
+        process.serverNode->addHostSideConnection(socket);
+        process.serverNode->enableRemoting(process.ipcProcess.data());
     });
-
-    QObject::connect(pd.serverNode.data(), &QRemoteObjectHost::error, this,
-                     [pd](QRemoteObjectNode::ErrorCode errorCode) { qDebug() << "QRemoteObjectHost::error" << errorCode; });
-
-    QObject::connect(pd.serverNode.data(), &QRemoteObjectHost::destroyed, this, [pd]() { qDebug() << "QRemoteObjectHost::destroyed"; });
 
     m_processes.insert(m_localpid, pd);
 
@@ -311,6 +331,9 @@ bool IpcServer::xrayStart(const QString& cfg)
     qDebug() << "IpcServer::xrayStart";
 #endif
 
+#ifdef Q_OS_WIN
+    releaseXrayTun(m_tunToken);
+#endif
     return Xray::getInstance().start(cfg) != 0;
 }
 
@@ -320,6 +343,9 @@ bool IpcServer::xrayStop()
     qDebug() << "IpcServer::xrayStop";
 #endif
 
+#ifdef Q_OS_WIN
+    releaseXrayTun(m_tunToken);
+#endif
     return Xray::getInstance().stopAny();
 }
 
@@ -329,6 +355,9 @@ qint64 IpcServer::xrayStartOwned(const QString& cfg)
     qDebug() << "IpcServer::xrayStartOwned";
 #endif
 
+#ifdef Q_OS_WIN
+    releaseXrayTun(m_tunToken);
+#endif
     return Xray::getInstance().start(cfg);
 }
 
@@ -338,7 +367,89 @@ bool IpcServer::xrayStopOwned(qint64 token)
     qDebug() << "IpcServer::xrayStopOwned";
 #endif
 
+#ifdef Q_OS_WIN
+    releaseXrayTun(token);
+#endif
     return Xray::getInstance().stop(token);
+}
+
+#ifdef Q_OS_WIN
+IpcServer::~IpcServer()
+{
+    releaseXrayTun(m_tunToken);
+}
+
+void IpcServer::releaseXrayTun(qint64 token)
+{
+    if (!token || token != m_tunToken) return;
+    m_tunToken = 0;
+    *m_cancel = true;
+    if (m_firewallChanged && !disableKillSwitch()) qWarning() << "TUN firewall cleanup failed";
+    if (m_ipv6Changed && !StartRoutingIpv6()) qWarning() << "TUN IPv6 cleanup failed";
+    if (m_dnsChanged && !restoreResolvers()) qWarning() << "TUN DNS cleanup failed";
+    m_firewallChanged = m_ipv6Changed = m_dnsChanged = false;
+    RouterWin::Instance().releaseTun(m_tunAlias);
+    if (m_tunChild) m_tunChild->stopTunnel();
+    m_tunChild.clear();
+    m_tunAlias.clear();
+}
+
+bool IpcServer::configureXrayTun(quint64 luid, QJsonObject policy, const QList<QHostAddress> &dns)
+{
+    const QString gateway = amnezia::protocols::xray::defaultLocalAddr;
+    const int index = RouterWin::Instance().bindTun(m_tunAlias, gateway, luid);
+    if (index <= 0) return false;
+    m_dnsChanged = true;
+    if (!updateResolvers(m_tunAlias, dns)) return false;
+    m_firewallChanged = policy.value("killSwitchOption").toVariant().toBool();
+    if (m_firewallChanged && !enableKillSwitch(policy, index)) return false;
+    if (policy.value("splitTunnelType").toInt() == 0) {
+        static const QStringList subnets = { "1.0.0.0/8", "2.0.0.0/7", "4.0.0.0/6", "8.0.0.0/5",
+                                             "16.0.0.0/4", "32.0.0.0/3", "64.0.0.0/2", "128.0.0.0/1" };
+        if (routeAddList(gateway, subnets) != subnets.size()) return false;
+    }
+    m_ipv6Changed = true;
+    if (!StopRoutingIpv6()) return false;
+    policy.insert("vpnAdapterIndex", index);
+    policy.insert("vpnGateway", gateway);
+    return policy.value("inetAdapterIndex").toInt() > 0 && enablePeerTraffic(policy);
+}
+#endif
+
+bool IpcServer::prepareXrayTun(qint64 token, const QString &dev, const QJsonObject &policy, const QList<QHostAddress> &dns)
+{
+#ifdef Q_OS_WIN
+    if (!token || token != xrayCurrentToken() || m_tunToken) return false;
+    for (const auto &process : std::as_const(m_processes)) {
+        if (!process.ipcProcess->ownsTun(dev)) continue;
+        const auto luid = RouterWin::Instance().tunLuid(dev);
+        if (!luid) return false;
+        m_tunAlias = dev;
+        m_tunChild = process.ipcProcess.data();
+        m_tunToken = token;
+        connect(m_tunChild.data(), &IpcServerProcess::finished, this, [this, token] {
+            if (token == m_tunToken) xrayStopOwned(token);
+        }, Qt::QueuedConnection);
+        m_cancel = std::make_shared<std::atomic_bool>(false);
+        auto *watcher = new QFutureWatcher<bool>(this);
+        connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, token, luid, policy, dns] {
+            watcher->deleteLater();
+            if (token != m_tunToken) return;
+            bool ready = watcher->result() && token == xrayCurrentToken() && m_tunChild && m_tunChild->ownsTun(m_tunAlias)
+                         && configureXrayTun(luid, policy, dns);
+            if (!ready) releaseXrayTun(token);
+            emit xrayTunReady(token, ready);
+        });
+        watcher->setFuture(QtConcurrent::run([dev, luid, cancel = m_cancel] {
+            NET_LUID id{};
+            id.Value = luid;
+            return assignTunAddress(dev, amnezia::protocols::xray::defaultLocalAddr, id, [cancel] { return cancel->load(); });
+        }));
+        return true;
+    }
+    qCritical() << "No live child owns this TUN";
+#endif
+    return false;
 }
 
 qint64 IpcServer::xrayCurrentToken()

@@ -1,6 +1,8 @@
 #ifndef IPCSERVER_H
 #define IPCSERVER_H
 
+#include <atomic>
+#include <memory>
 #include <QLocalServer>
 #include <QObject>
 #include <QRemoteObjectNode>
@@ -47,11 +49,26 @@ public:
     virtual qint64 xrayStartOwned(const QString& cfg) override;
     virtual bool xrayStopOwned(qint64 token) override;
     virtual qint64 xrayCurrentToken() override;
+    bool prepareXrayTun(qint64 token, const QString &dev, const QJsonObject &policy, const QList<QHostAddress> &dns) override;
+#ifdef Q_OS_WIN
+    ~IpcServer() override;
+#endif
     virtual bool isTcpPortAvailable(int port) override;
     virtual bool startNetworkCheck(const QString& serverIpv4Gateway, const QString& deviceIpv4Address) override;
     virtual bool stopNetworkCheck() override;
 
 private:
+#ifdef Q_OS_WIN
+    void releaseXrayTun(qint64 token);
+    bool configureXrayTun(quint64 luid, QJsonObject policy, const QList<QHostAddress> &dns);
+    qint64 m_tunToken = 0;
+    QString m_tunAlias;
+    QPointer<IpcServerProcess> m_tunChild;
+    std::shared_ptr<std::atomic_bool> m_cancel;
+    bool m_dnsChanged = false;
+    bool m_ipv6Changed = false;
+    bool m_firewallChanged = false;
+#endif
     int m_localpid = 0;
 
     struct ProcessDescriptor {

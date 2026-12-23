@@ -11,6 +11,7 @@
 #include <winsock2.h>
 #include <ws2ipdef.h>
 
+#include <functional>
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -27,13 +28,17 @@ class WindowsRouteMonitor final : public QObject {
   void setDetaultRouteCapture(bool enable);
 
   bool addExclusionRoute(const IPAddress& prefix);
+  bool addExclusionRoutes(const QList<IPAddress>& prefixes,
+                          const std::function<bool()>& cancelled = {});
   bool deleteExclusionRoute(const IPAddress& prefix);
-  void flushExclusionRoutes() { return flushRouteTable(m_exclusionRoutes); };
+  void flushExclusionRoutes() { m_references.clear(); flushRouteTable(m_exclusionRoutes); };
 
+  bool ownsExclusion(const MIB_IPFORWARD_ROW2& row) const;
   quint64 getLuid() const { return m_luid; }
 
  public slots:
   void routeChanged();
+  void scheduleRefresh();
 
  private:
   bool isRouteExcluded(const IP_ADDRESS_PREFIX* dest) const;
@@ -42,12 +47,15 @@ class WindowsRouteMonitor final : public QObject {
   static QHostAddress prefixToAddress(const IP_ADDRESS_PREFIX* dest);
 
   void flushRouteTable(QHash<IPAddress, MIB_IPFORWARD_ROW2*>& table);
-  void updateExclusionRoute(MIB_IPFORWARD_ROW2* data, void* table);
-  void updateInterfaceMetrics(int family);
+  bool updateExclusionRoute(MIB_IPFORWARD_ROW2* data, void* table);
+  bool updateInterfaceMetrics(int family);
   void updateCapturedRoutes(int family);
   void updateCapturedRoutes(int family, void* table);
 
   QHash<IPAddress, MIB_IPFORWARD_ROW2*> m_exclusionRoutes;
+  QHash<IPAddress, int> m_references;
+  int m_notifications = 0;
+  bool m_refreshPending = false;
   QMap<quint64, ULONG> m_interfaceMetricsIpv4;
   QMap<quint64, ULONG> m_interfaceMetricsIpv6;
 

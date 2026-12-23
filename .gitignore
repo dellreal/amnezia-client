@@ -147,3 +147,11 @@ DeveloperIdApplicationCertificate.p12
 DeveloperIdInstallerCertificate.p12
 
 gwenv.sh
+
+*.pfx
+*.p12
+*.backup
+*.pvk
+*.key
+/deploy/build.json
+/build.json

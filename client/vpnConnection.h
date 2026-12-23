@@ -76,6 +76,10 @@ private:
     SecureServersRepository* m_serversRepository;
     SecureAppSettingsRepository* m_appSettingsRepository;
 
+#ifdef Q_OS_WIN
+    DockerContainer m_activeContainer = DockerContainer::None;
+    quint64 m_routeGeneration = 0;
+#endif
     QJsonObject m_vpnConfiguration;
     QJsonObject m_routeMode;
     QString m_remoteAddress;

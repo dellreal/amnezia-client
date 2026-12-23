@@ -44,12 +44,17 @@ set(SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/../../ipc/ipcserverprocess.cpp
     ${CMAKE_CURRENT_LIST_DIR}/localserver.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../common/logger/logger.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/main.cpp
     ${CMAKE_CURRENT_LIST_DIR}/router.cpp
     ${CMAKE_CURRENT_LIST_DIR}/killswitch.cpp
     ${CMAKE_CURRENT_LIST_DIR}/systemservice.cpp
     ${CMAKE_CURRENT_LIST_DIR}/xray.cpp
 )
+
+if(AMNEZIA_PORTABLE)
+    list(APPEND SOURCES portableMain.cpp)
+else()
+    list(APPEND SOURCES main.cpp)
+endif()
 
 # Mozilla headres
 set(HEADERS ${HEADERS}
@@ -451,7 +456,7 @@ elseif(APPLE)
 endif()
 
 # install drivers
-if (WIN32)
+if (WIN32 AND NOT AMNEZIA_PORTABLE)
     find_package(tap-windows6 REQUIRED)
     add_custom_command(TARGET ${PROJECT} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory

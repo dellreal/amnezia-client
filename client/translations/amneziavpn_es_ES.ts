@@ -7667,4 +7667,26 @@ Quite el servidor de la aplicación para continuar.</translation>
         <translation>No se puede eliminar el servidor durante una conexión activa</translation>
     </message>
 </context>
+<context>
+    <name>ServerPingButton</name>
+    <message>
+        <source>Refresh ping</source>
+        <translation>Actualizar ping</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPingLabel</name>
+    <message>
+        <source>No reply</source>
+        <translation>Sin respuesta</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 ms</translation>
+    </message>
+    <message>
+        <source>VPN on</source>
+        <translation>VPN activa</translation>
+    </message>
+</context>
 </TS>

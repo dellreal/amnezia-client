@@ -7664,4 +7664,26 @@ Remove the server from the app to continue.</source>
         <translation>存在活动连接时无法移除服务器</translation>
     </message>
 </context>
+<context>
+    <name>ServerPingButton</name>
+    <message>
+        <source>Refresh ping</source>
+        <translation>刷新延迟</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPingLabel</name>
+    <message>
+        <source>No reply</source>
+        <translation>无响应</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 毫秒</translation>
+    </message>
+    <message>
+        <source>VPN on</source>
+        <translation>VPN 已开启</translation>
+    </message>
+</context>
 </TS>

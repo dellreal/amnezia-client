@@ -1,5 +1,7 @@
 # Amnezia VPN
 
+**Форк Dellreal для Windows** · [Portable, установщик, подпись и ограничения](deploy/WINDOWS_DELLREAL.md)
+
 ### _Лучший клиент для создания VPN на собственном сервере_
 
 [![Build Status](https://github.com/amnezia-vpn/amnezia-client/actions/workflows/deploy.yml/badge.svg?branch=dev)](https://github.com/amnezia-vpn/amnezia-client/actions/workflows/deploy.yml?query=branch:dev)

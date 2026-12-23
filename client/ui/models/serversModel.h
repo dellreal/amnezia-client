@@ -3,6 +3,10 @@
 
 #include <QAbstractListModel>
 #include <QVector>
+#ifdef Q_OS_WIN
+    #include <QSet>
+    #include "platforms/windows/serverLatency.h"
+#endif
 
 #include "core/utils/selfhosted/sshSession.h"
 #include "core/models/serverDescription.h"
@@ -30,6 +34,9 @@ public:
         IsServerFromGatewayApiRole,
         IsSubscriptionExpiredRole,
         IsSubscriptionExpiringSoonRole,
+#ifdef Q_OS_WIN
+        LatencyRole,
+#endif
     };
 
     ServersModel(QObject *parent = nullptr);
@@ -42,6 +49,9 @@ public slots:
     void updateModel(const QVector<amnezia::ServerDescription> &descriptions,
                      const QString &defaultServerId);
     void setDefaultServerId(const QString &serverId);
+#ifdef Q_OS_WIN
+    void setPingView(QObject *view, bool active, bool connected, bool permitted, bool force);
+#endif
 
 protected:
     QHash<int, QByteArray> roleNames() const override;
@@ -52,6 +62,14 @@ private:
     QVector<amnezia::ServerDescription> m_descriptions;
 
     QString m_defaultServerId;
+#ifdef Q_OS_WIN
+    void refreshLatency(bool force);
+    ServerLatency m_latency;
+    QSet<QObject *> m_pingViews;
+    QHash<QString, QList<int>> m_latencyRows;
+    bool m_connected = false;
+    bool m_permitted = false;
+#endif
 };
 
 #endif // SERVERSMODEL_H

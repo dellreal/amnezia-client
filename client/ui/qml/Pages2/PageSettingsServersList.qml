@@ -22,10 +22,18 @@ PageType {
 
         anchors.fill: parent
 
-        header: NavigationBarType {
+        header: Column {
             width: servers.width
 
-            title: qsTr("Servers")
+            NavigationBarType {
+                width: parent.width
+                title: qsTr("Servers")
+            }
+
+            ServerPingButton {
+                anchors.horizontalCenter: parent.horizontalCenter
+                listOpen: root.visible
+            }
         }
 
         model: ServersModel
@@ -43,6 +51,10 @@ PageType {
                 anchors.rightMargin: 16
 
                 text: name
+
+                ServerPingLabel {
+                    latency: Qt.platform.os === "windows" ? serverPing : -3
+                }
 
                 icon.source: ServersUiController.serverHasOutdatedAwgContainer(serverId) ? "qrc:/images/controls/alert-circle.svg" : ""
                 icon.color: AmneziaStyle.color.statusWarning

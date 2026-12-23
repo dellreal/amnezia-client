@@ -1,3 +1,7 @@
+#ifdef _WIN32
+    #include "core/utils/windowsConnectionTiming.h"
+#endif
+
 #include "vpnConnection.h"
 
 #include <QDebug>
@@ -80,6 +84,10 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
         return;
     }
 
+#ifdef Q_OS_WIN
+    const auto container = m_activeContainer;
+    const auto generation = ++m_routeGeneration;
+#else
     const QString defaultServerId = m_serversRepository->defaultServerId();
     DockerContainer container = DockerContainer::None;
     switch (m_serversRepository->serverKind(defaultServerId)) {
@@ -121,10 +129,15 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
         break;
     }
 
+#endif
     IpcClient::withInterface([&](QSharedPointer<IpcInterfaceReplica> iface) {
         switch (state) {
             case Vpn::ConnectionState::Connected: {
-                iface->resetIpStack();
+#ifdef Q_OS_WIN
+                if (container != DockerContainer::Xray && container != DockerContainer::SSXray
+                    && !ContainerUtils::isAwgContainer(container) && container != DockerContainer::WireGuard)
+#endif
+                    iface->resetIpStack();
 
                 auto flushDns = iface->flushDns();
                 if (flushDns.waitForFinished() && flushDns.returnValue())
@@ -132,6 +145,9 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
                 else
                     qWarning() << "VpnConnection::onConnectionStateChanged: Failed to flush DNS";
 
+#ifdef Q_OS_WIN
+                if (generation != m_routeGeneration || !m_vpnProtocol) return;
+#endif
                 if (!ContainerUtils::isAwgContainer(container) && container != DockerContainer::WireGuard) {
                     QString dns1 = m_vpnConfiguration.value(configKey::dns1).toString();
                     QString dns2 = m_vpnConfiguration.value(configKey::dns2).toString();
@@ -148,8 +164,15 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
                         iface->routeDeleteList(m_vpnProtocol->vpnGateway(), QStringList() << "0.0.0.0");
                         RouteMode routeMode = m_appSettingsRepository->routeMode();
                         if (routeMode == amnezia::RouteMode::VpnOnlyForwardSites) {
+#ifdef Q_OS_WIN
+                            QTimer::singleShot(1000, this, [this, routeMode, generation] {
+                                if (generation == m_routeGeneration && m_vpnProtocol && m_connectionState == Vpn::Connected)
+                                    addSitesRoutes(m_vpnProtocol->vpnGateway(), routeMode);
+                            });
+#else
                             QTimer::singleShot(1000, m_vpnProtocol.data(),
                                                [this, routeMode]() { addSitesRoutes(m_vpnProtocol->vpnGateway(), routeMode); });
+#endif
                         } else if (routeMode == amnezia::RouteMode::VpnAllExceptSites) {
                             iface->routeAddList(m_vpnProtocol->vpnGateway(), QStringList() << "0.0.0.0/1");
                             iface->routeAddList(m_vpnProtocol->vpnGateway(), QStringList() << "128.0.0.0/1");
@@ -171,6 +194,9 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
                 else
                     qWarning() << "VpnConnection::onConnectionStateChanged: Failed to flush DNS";
 
+#ifdef Q_OS_WIN
+                if (container == DockerContainer::Xray || container == DockerContainer::SSXray) break;
+#endif
                 auto clearSavedRoutes = iface->clearSavedRoutes();
                 if (clearSavedRoutes.waitForFinished() && clearSavedRoutes.returnValue())
                     qDebug() << "VpnConnection::onConnectionStateChanged: Successfully cleared saved routes";
@@ -240,7 +266,13 @@ void VpnConnection::addSitesRoutes(const QString &gw, amnezia::RouteMode mode)
 
     // re-resolve domains
     for (const QString &site : sites) {
+#ifdef Q_OS_WIN
+        const auto &cbResolv = [this, site, gw, mode, ips, remainingLookups, needFlush,
+                                generation = m_routeGeneration](const QHostInfo &hostInfo) {
+            if (generation != m_routeGeneration || !m_vpnProtocol || m_connectionState != Vpn::Connected) return;
+#else
         const auto &cbResolv = [this, site, gw, mode, ips, remainingLookups, needFlush](const QHostInfo &hostInfo) {
+#endif
             QStringList resolvedIps;
             for (const QHostAddress &addr : hostInfo.addresses()) {
                 if (addr.protocol() == QAbstractSocket::NetworkLayerProtocol::IPv4Protocol) {
@@ -248,7 +280,7 @@ void VpnConnection::addSitesRoutes(const QString &gw, amnezia::RouteMode mode)
                 }
             }
             resolvedIps.removeDuplicates();
-            qDebug() << "[SplitTunneling] addSitesRoutes resolved" << site << "->" << resolvedIps;
+            qDebug() << "[SplitTunneling] resolved address count" << resolvedIps.size();
 
             QStringList newIps;
             for (const QString &ip : resolvedIps) {
@@ -334,7 +366,13 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
                         .arg(ContainerUtils::containerToString(container))
              << m_appSettingsRepository->routeMode();
 
+#ifdef Q_OS_WIN
+    recordConnectionStage("resolve start");
+#endif
     m_remoteAddress = NetworkUtilities::getIPAddress(vpnConfiguration.value(configKey::hostName).toString());
+#ifdef Q_OS_WIN
+    recordConnectionStage("resolve end");
+#endif
     setConnectionState(Vpn::ConnectionState::Connecting);
 
     m_vpnConfiguration = vpnConfiguration;
@@ -345,9 +383,15 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
         m_vpnProtocol->stop();
         m_vpnProtocol.reset();
     }
+#ifdef Q_OS_WIN
+    m_activeContainer = container;
+#endif
     appendKillSwitchConfig();
 #endif
 
+#ifdef Q_OS_WIN
+    recordConnectionStage("split start");
+#endif
     appendSplitTunnelingConfig();
 
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS) && !defined(MACOS_NE)
@@ -495,6 +539,9 @@ void VpnConnection::appendSplitTunnelingConfig()
     }
 
     m_vpnConfiguration.insert(configKey::splitTunnelType, routeMode);
+#ifdef Q_OS_WIN
+    recordConnectionStage("split ready", sitesJsonArray.size());
+#endif
     m_vpnConfiguration.insert(configKey::splitTunnelSites, sitesJsonArray);
 
     amnezia::AppsRouteMode appsRouteMode = amnezia::AppsRouteMode::VpnAllApps;

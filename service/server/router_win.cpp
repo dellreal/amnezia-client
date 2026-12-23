@@ -5,6 +5,7 @@
 #include <tchar.h>
 
 #include <QProcess>
+#include <QUuid>
 #include <QtConcurrent>
 
 #include <core/utils/networkUtilities.h>
@@ -70,7 +71,7 @@ int RouterWin::routeAddList(const QString &gw, const QStringList &ips)
     }
 
     int success_count = 0;
-    MIB_IPFORWARDROW ipfrow;
+    MIB_IPFORWARDROW ipfrow{};
 
     ipfrow.dwForwardPolicy = 0;
     ipfrow.dwForwardAge = INFINITE;
@@ -81,9 +82,15 @@ int RouterWin::routeAddList(const QString &gw, const QStringList &ips)
 
     // Set iface for route
     IPAddr dwGwAddr = inet_addr(gw.toStdString().c_str());
-    if (GetBestInterface(dwGwAddr, &ipfrow.dwForwardIfIndex) != NO_ERROR) {
+    if (gw == m_tunGateway) {
+        if (ConvertInterfaceLuidToIndex(&m_tunLuid, &ipfrow.dwForwardIfIndex) != NO_ERROR) {
+            free(pIpForwardTable);
+            return 0;
+        }
+    } else if (GetBestInterface(dwGwAddr, &ipfrow.dwForwardIfIndex) != NO_ERROR) {
         qDebug() << "Router::routeAddList : GetBestInterface failed";
-        return false;
+        free(pIpForwardTable);
+        return 0;
     }
 
     // Get TAP iface metric to set it for new routes
@@ -125,11 +132,11 @@ int RouterWin::routeAddList(const QString &gw, const QStringList &ips)
 
         dwStatus = CreateIpForwardEntry(&ipfrow);
         if (dwStatus == NO_ERROR){
-            m_ipForwardRows.insert(ip, ipfrow);
+            if (m_tunLuid.Value) m_tunRoutes.append(ipfrow);
+            else m_ipForwardRows.insert(ip, ipfrow);
             success_count++;
         }
         else if (dwStatus == ERROR_OBJECT_ALREADY_EXISTS) {
-            m_ipForwardRows.insert(ip, ipfrow);
             success_count++;
             qDebug() << "Router::routeAdd: warning, route already exist:" << ip << gw;
         }
@@ -144,8 +151,10 @@ int RouterWin::routeAddList(const QString &gw, const QStringList &ips)
 
     qDebug() << "Router::routeAddList finished, success: " << success_count << "/" << ips.size();
 
+#ifndef AMNEZIA_PORTABLE
     if (m_ipForwardRows.size() > 500) suspendWcmSvc(true);
 
+#endif
     return success_count;
 }
 
@@ -256,6 +265,10 @@ int RouterWin::routeDeleteList(const QString &gw, const QStringList &ips)
     for (int i = 0; i < (int) pIpForwardTable->dwNumEntries; i++) {
         MIB_IPFORWARDROW ipfrow = pIpForwardTable->table[i];
 
+        if (m_tunLuid.Value && std::none_of(m_tunRoutes.cbegin(), m_tunRoutes.cend(), [&](const auto &row) {
+                return row.dwForwardIfIndex == ipfrow.dwForwardIfIndex && row.dwForwardDest == ipfrow.dwForwardDest
+                       && row.dwForwardMask == ipfrow.dwForwardMask && row.dwForwardNextHop == ipfrow.dwForwardNextHop;
+            })) continue;
         if(ipMap.contains(ipfrow.dwForwardDest) &&
                 ipMap.value(ipfrow.dwForwardDest).second == ipfrow.dwForwardMask &&
                 ipfrow.dwForwardNextHop == gw_addr) {
@@ -290,6 +303,7 @@ bool RouterWin::flushDns()
 
 void RouterWin::resetIpStack()
 {
+#ifndef AMNEZIA_PORTABLE
 //    {
 //        QProcess p;
 //        QString command = QString("ipconfig /release");
@@ -307,77 +321,64 @@ void RouterWin::resetIpStack()
         p.start(command);
         p.waitForFinished();
     }
+#endif
 }
 
-bool RouterWin::createTun(const QString &dev, const QString &subnet)
+static bool isWintun(const GUID &guid)
 {
-    NET_LUID luid;
-    DWORD res = ConvertInterfaceAliasToLuid(reinterpret_cast<const wchar_t*>(dev.utf16()), &luid);
-    if (res != NO_ERROR) {
-        qCritical() << "Failed to convert luid: " << res;
+    QSettings drivers(QStringLiteral("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e972-e325-11ce-bfc1-08002be10318}"),
+                      QSettings::NativeFormat);
+    const auto id = QUuid(guid);
+    for (const auto &key : drivers.childGroups()) {
+        if (QUuid(drivers.value(key + "/NetCfgInstanceId").toString()) == id)
+            return drivers.value(key + "/ComponentId").toString().compare("wintun", Qt::CaseInsensitive) == 0;
+    }
+    return false;
+}
+
+quint64 RouterWin::tunLuid(const QString &dev) const
+{
+    NET_LUID luid{};
+    const DWORD status = ConvertInterfaceAliasToLuid(reinterpret_cast<const wchar_t *>(dev.utf16()), &luid);
+    if (status != NO_ERROR) {
+        qCritical() << "TUN adapter unavailable" << status;
         return false;
     }
-
-    HANDLE hEvent = CreateEvent(nullptr, true, false, nullptr);
-    if (!hEvent) {
-        qCritical() << "Failed to allocate event object";
+    MIB_IF_ROW2 adapter{};
+    adapter.InterfaceLuid = luid;
+    if (GetIfEntry2(&adapter) != NO_ERROR || adapter.Type != IF_TYPE_PROP_VIRTUAL
+        || !isWintun(adapter.InterfaceGuid)) {
+        qCritical() << "Unconfirmed Wintun adapter";
         return false;
     }
-    auto _guardEvent = qScopeGuard([hEvent](){ CloseHandle(hEvent); });
+    return luid.Value;
+}
 
-    struct {
-        HANDLE hEvent;
-        NET_LUID luid;
-        const QString &subnet;
-        bool found;
-    } ctx = { .hEvent = hEvent, .luid = luid, .subnet = subnet, .found = false };
+int RouterWin::bindTun(const QString &dev, const QString &subnet, quint64 id)
+{
+    NET_LUID luid{};
+    luid.Value = id;
+    NET_IFINDEX index = 0;
+    if (!id || tunLuid(dev) != id || ConvertInterfaceLuidToIndex(&luid, &index) != NO_ERROR)
+        return -1;
+    m_tunLuid = luid;
+    m_tunName = dev;
+    m_tunGateway = subnet;
+    return static_cast<int>(index);
+}
 
-    auto cb = [](void *priv, MIB_UNICASTIPADDRESS_ROW *row, MIB_NOTIFICATION_TYPE NotificationType) {
-        auto* c = reinterpret_cast<decltype(ctx)*>(priv);
-        if (row != nullptr && row->InterfaceLuid.Value == c->luid.Value && row->Address.si_family == AF_INET) {
-            char ip[INET_ADDRSTRLEN];
-            inet_ntop(row->Address.Ipv4.sin_family, &row->Address.Ipv4.sin_addr, ip, INET_ADDRSTRLEN);
-            if (c->subnet == ip) {
-                c->found = true;
-                SetEvent(c->hEvent);
-            }
-        }
-    };
-
-    HANDLE hNotif;
-    res = NotifyUnicastIpAddressChange(AF_INET, cb, &ctx, false, &hNotif);
-    if (res != NO_ERROR) {
-        qCritical() << "Failed to subscribe to interface change";
-        return false;
+void RouterWin::releaseTun(const QString &dev)
+{
+    if (m_tunName != dev) return;
+    for (auto &route : m_tunRoutes) {
+        const DWORD status = DeleteIpForwardEntry(&route);
+        if (status != NO_ERROR && status != ERROR_NOT_FOUND)
+            qWarning() << "TUN route cleanup failed" << status;
     }
-    auto _guardNotif = qScopeGuard([hNotif](){ CancelMibChangeNotify2(hNotif); });
-
-    MIB_UNICASTIPADDRESS_ROW row;
-    InitializeUnicastIpAddressEntry(&row);
-
-    row.InterfaceLuid = luid;
-    row.Address.si_family = AF_INET;
-
-    inet_pton(AF_INET, subnet.toStdString().c_str(), &row.Address.Ipv4.sin_addr);
-
-    row.OnLinkPrefixLength = 32;
-    row.ValidLifetime = 0xffffffff;
-    row.PreferredLifetime = 0xffffffff;
-    row.DadState = IpDadStatePreferred;
-
-    res = CreateUnicastIpAddressEntry(&row);
-    if (res != NO_ERROR && res != ERROR_OBJECT_ALREADY_EXISTS) {
-        qDebug() << "Failed to create IP address:" << res;
-        return false;
-    }
-
-    res = WaitForSingleObject(hEvent, 10000);
-    if (res == WAIT_TIMEOUT) {
-        qCritical() << "Timeout of waiting for IP assignment for " << dev << " device";
-        return false;
-    }
-
-    return ctx.found;
+    m_tunRoutes.clear();
+    m_tunName.clear();
+    m_tunGateway.clear();
+    m_tunLuid = {};
 }
 
 void RouterWin::suspendWcmSvc(bool suspend)
@@ -515,6 +516,10 @@ BOOL RouterWin::SuspendProcess(BOOL fSuspend, DWORD dwProcessId)
 
 bool RouterWin::updateResolvers(const QString& ifname, const QList<QHostAddress>& resolvers)
 {
+    if (ifname.startsWith("amn-")) {
+        if (ifname != m_tunName || !m_tunLuid.Value) return false;
+        return m_dnsUtil->updateResolversForLuid(m_tunLuid.Value, resolvers);
+    }
     return m_dnsUtil->updateResolvers(ifname, resolvers);
 }
 
@@ -534,37 +539,28 @@ QNetworkInterface RouterWin::findLoopbackIface()
 
 bool RouterWin::StopRoutingIpv6()
 {
-    qDebug() << "RouterWin::StopRoutingIpv6";
-
-    if (auto loopback = findLoopbackIface(); loopback.isValid()) {
-        QFuture<bool> res = QtConcurrent::mappedReduced(kIpv6Subnets, [loopback](const QString &subnet) -> bool {
-            int res = QProcess::execute("netsh", { "interface", "ipv6", "add", "route", subnet, QString("interface=%1").arg(loopback.index()), "metric=0", "store=active" });
-            return res == 0;
-        },
-        [](bool &result, bool success) {
-            result = result && success;
-        }, true);
-
-        res.waitForFinished();
-        return res.result();
+    const auto loopback = findLoopbackIface();
+    if (!loopback.isValid() || !m_ipv6Added.isEmpty()) return false;
+    m_ipv6Loopback = loopback.index();
+    for (const QString &subnet : std::as_const(kIpv6Subnets)) {
+        const int status = QProcess::execute("netsh", { "interface", "ipv6", "add", "route", subnet,
+                                            QString("interface=%1").arg(m_ipv6Loopback), "metric=0", "store=active" });
+        if (status != 0) {
+            StartRoutingIpv6();
+            return false;
+        }
+        m_ipv6Added.append(subnet);
     }
-
-    return false;
+    return true;
 }
 
 bool RouterWin::StartRoutingIpv6()
 {
-    qDebug() << "RouterWin::StartRoutingIpv6";
-
-    if (auto loopback = findLoopbackIface(); loopback.isValid()) {
-        QFuture<bool> res = QtConcurrent::mappedReduced(kIpv6Subnets, [loopback](const QString &subnet) -> bool {
-            int res = QProcess::execute("netsh", { "interface", "ipv6", "delete", "route", subnet, QString("interface=%1").arg(loopback.index()) });
-            return res == 0;
-        },
-        [](bool &result, bool success) {
-            result = result && success;
-        }, true);
+    for (auto it = m_ipv6Added.begin(); it != m_ipv6Added.end();) {
+        const int status = QProcess::execute("netsh", { "interface", "ipv6", "delete", "route", *it,
+                                            QString("interface=%1").arg(m_ipv6Loopback), "store=active" });
+        if (status == 0) it = m_ipv6Added.erase(it);
+        else ++it;
     }
-
-    return false;
+    return m_ipv6Added.isEmpty();
 }

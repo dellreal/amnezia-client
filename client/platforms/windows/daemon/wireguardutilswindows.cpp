@@ -123,6 +123,7 @@ bool WireguardUtilsWindows::addInterface(const InterfaceConfig& config) {
     logger.error() << "Failed to lookup LUID:" << result;
     return false;
   }
+  m_ownedRoutes.clear();
   m_luid = luid.Value;
   m_routeMonitor = new WindowsRouteMonitor(luid.Value, this);
 
@@ -140,7 +141,7 @@ bool WireguardUtilsWindows::addInterface(const InterfaceConfig& config) {
 
 bool WireguardUtilsWindows::deleteInterface() {
   if (m_routeMonitor) {
-    m_routeMonitor->deleteLater();
+    delete m_routeMonitor.data();
   }
 
   m_firewall->disableKillSwitch();
@@ -154,12 +155,7 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
   QByteArray pskKey =
       QByteArray::fromBase64(qPrintable(config.m_serverPskKey));
 
-  if (config.m_killSwitchEnabled) {
-    // Enable the windows firewall for this peer.
-    m_firewall->enablePeerTraffic(config);
-  }
-  logger.debug() << "Configuring peer" << publicKey.toHex()
-                 << "via" << config.m_serverIpv4AddrIn;
+  logger.debug() << "Configuring peer";
 
   // Update/create the peer config
   QString message;
@@ -189,12 +185,27 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
 
   // Exclude the server address, except for multihop exit servers.
   if (m_routeMonitor && config.m_hopType != InterfaceConfig::MultiHopExit) {
-    m_routeMonitor->addExclusionRoute(IPAddress(config.m_serverIpv4AddrIn));
-    m_routeMonitor->addExclusionRoute(IPAddress(config.m_serverIpv6AddrIn));
+    QList<IPAddress> endpoints;
+    for (const auto& address : {config.m_serverIpv4AddrIn, config.m_serverIpv6AddrIn}) {
+      if (!address.isEmpty()) endpoints.append(IPAddress(address));
+    }
+    if (!m_routeMonitor->addExclusionRoutes(endpoints)) return false;
   }
 
-  QString reply = m_tunnel.uapiCommand(message);
-  logger.debug() << "DATA:" << reply;
+  if (config.m_killSwitchEnabled) {
+    // Enable the windows firewall for this peer.
+    m_firewall->enablePeerTraffic(config);
+  }
+  if (m_tunnel.uapiCommand(message) != "errno=0") {
+    logger.error() << "Peer configuration failed";
+    if (m_routeMonitor && config.m_hopType != InterfaceConfig::MultiHopExit) {
+      for (const auto& address : {config.m_serverIpv4AddrIn, config.m_serverIpv6AddrIn}) {
+        if (!address.isEmpty()) m_routeMonitor->deleteExclusionRoute(IPAddress(address));
+      }
+    }
+    if (config.m_killSwitchEnabled) m_firewall->disablePeerTraffic(config.m_serverPublicKey);
+    return false;
+  }
   return true;
 }
 
@@ -204,8 +215,9 @@ bool WireguardUtilsWindows::deletePeer(const InterfaceConfig& config) {
 
   // Clear exclustion routes for this peer.
   if (m_routeMonitor && config.m_hopType != InterfaceConfig::MultiHopExit) {
-    m_routeMonitor->deleteExclusionRoute(IPAddress(config.m_serverIpv4AddrIn));
-    m_routeMonitor->deleteExclusionRoute(IPAddress(config.m_serverIpv6AddrIn));
+    for (const auto& address : {config.m_serverIpv4AddrIn, config.m_serverIpv6AddrIn}) {
+      if (!address.isEmpty()) m_routeMonitor->deleteExclusionRoute(IPAddress(address));
+    }
   }
 
   // Disable the windows firewall for this peer.
@@ -267,6 +279,7 @@ bool WireguardUtilsWindows::updateRoutePrefix(const IPAddress& prefix) {
 
   // Install the route
   DWORD result = CreateIpForwardEntry2(&entry);
+  if (result == NO_ERROR) m_ownedRoutes.insert(prefix);
   if (result == ERROR_OBJECT_ALREADY_EXISTS) {
     return true;
   }
@@ -296,7 +309,9 @@ bool WireguardUtilsWindows::deleteRoutePrefix(const IPAddress& prefix) {
   buildMibForwardRow(prefix, &entry);
 
   // Install the route
+  if (!m_ownedRoutes.contains(prefix)) return true;
   DWORD result = DeleteIpForwardEntry2(&entry);
+  if (result == NO_ERROR || result == ERROR_NOT_FOUND) m_ownedRoutes.remove(prefix);
   if (result == ERROR_NOT_FOUND) {
     return true;
   }
@@ -310,6 +325,11 @@ bool WireguardUtilsWindows::deleteRoutePrefix(const IPAddress& prefix) {
 
 bool WireguardUtilsWindows::addExclusionRoute(const IPAddress& prefix) {
   return m_routeMonitor->addExclusionRoute(prefix);
+}
+
+bool WireguardUtilsWindows::addExclusionRoutes(const QList<IPAddress>& prefixes,
+                          const std::function<bool()>& cancelled) {
+  return m_routeMonitor && m_routeMonitor->addExclusionRoutes(prefixes, cancelled);
 }
 
 bool WireguardUtilsWindows::deleteExclusionRoute(const IPAddress& prefix) {

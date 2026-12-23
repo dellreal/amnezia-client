@@ -44,6 +44,45 @@ private slots:
         }
     }
 
+#ifdef Q_OS_WIN
+    void testLatencyEndpointSelection() {
+        NativeServerConfig profile{};
+        profile.defaultContainer = DockerContainer::Awg2;
+        profile.hostName = QStringLiteral("panel.invalid");
+        QVERIFY(buildServerDescription(profile, false).latencyHost.isEmpty());
+
+        AwgProtocolConfig awg{};
+        auto &client = awg.clientConfig.emplace();
+        client.nativeConfig = QStringLiteral("Endpoint = [2001:db8::1]:1234");
+        auto &container = profile.containers[profile.defaultContainer];
+        container.container = profile.defaultContainer;
+        container.protocolConfig.data = awg;
+        QCOMPARE(buildServerDescription(profile, false).latencyHost, QStringLiteral("2001:db8::1"));
+
+        client.cascadeEndpoint = QStringLiteral("Entry.invalid");
+        container.protocolConfig.data = awg;
+        QCOMPARE(buildServerDescription(profile, false).latencyHost, QStringLiteral("entry.invalid"));
+    }
+
+    void testPingViewPolicy() {
+        auto *model = m_coreController->m_serversModel;
+        QVERIFY(model);
+        ServerDescription row;
+        row.serverId = QStringLiteral("one");
+        row.latencyHost = QStringLiteral("test.invalid");
+        model->updateModel({row}, row.serverId);
+        QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+        model->setPingView(this, true, false, false, true);
+        QCOMPARE(model->data(0, ServersModel::LatencyRole).toInt(), int(ServerLatency::Unavailable));
+        QCOMPARE(model->data(0, ServersModel::IsDefaultRole).toBool(), true);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(changed.first().at(2).value<QList<int>>(), QList<int>{ServersModel::LatencyRole});
+        model->setPingView(this, false, false, false, false);
+        model->updateModel({}, {});
+        QCOMPARE(changed.size(), 1);
+    }
+#endif
+
     void testServersModelSyncOnOperations() {
         QString awgKey = getEnvValue("THIRD_PARTY_AWG_VPN_KEY");
 

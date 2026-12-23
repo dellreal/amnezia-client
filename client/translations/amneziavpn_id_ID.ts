@@ -7664,4 +7664,26 @@ Hapus server dari aplikasi untuk melanjutkan.</translation>
         <translation>Tidak dapat menghapus server selama koneksi aktif</translation>
     </message>
 </context>
+<context>
+    <name>ServerPingButton</name>
+    <message>
+        <source>Refresh ping</source>
+        <translation>Perbarui ping</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPingLabel</name>
+    <message>
+        <source>No reply</source>
+        <translation>Tidak ada respons</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 md</translation>
+    </message>
+    <message>
+        <source>VPN on</source>
+        <translation>VPN aktif</translation>
+    </message>
+</context>
 </TS>

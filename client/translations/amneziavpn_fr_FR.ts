@@ -7667,4 +7667,26 @@ Supprimez le serveur de l&apos;application pour continuer.</translation>
         <translation>Impossible de supprimer un serveur pendant une connexion active</translation>
     </message>
 </context>
+<context>
+    <name>ServerPingButton</name>
+    <message>
+        <source>Refresh ping</source>
+        <translation>Actualiser le ping</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPingLabel</name>
+    <message>
+        <source>No reply</source>
+        <translation>Sans réponse</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 ms</translation>
+    </message>
+    <message>
+        <source>VPN on</source>
+        <translation>VPN actif</translation>
+    </message>
+</context>
 </TS>

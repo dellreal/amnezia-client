@@ -15,8 +15,13 @@
 using namespace QKeychain;
 
 namespace {
+#ifdef AMNEZIA_PORTABLE
+    constexpr const char *settingsKeyTag = "AmneziaPortable.settingsKeyTag";
+    constexpr const char *settingsIvTag = "AmneziaPortable.settingsIvTag";
+#else
     constexpr const char *settingsKeyTag = "settingsKeyTag";
     constexpr const char *settingsIvTag = "settingsIvTag";
+#endif
 #ifndef CLIENT_KEYCHAIN_NAME_STR
 #define CLIENT_KEYCHAIN_NAME_STR "AmneziaVPN-Keychain"
 #endif

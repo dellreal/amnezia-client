@@ -87,6 +87,9 @@ bool IpSplitTunnelingController::addSite(const QString &hostname)
     }
     
     if (addSiteInternal(normalizedHostname, {})) {
+#if defined(AMNEZIA_BUILD_TESTS) && defined(Q_OS_WIN)
+        if (qEnvironmentVariableIsSet("AMNEZIA_OFFLINE_TEST")) return true;
+#endif
         QHostInfo::lookupHost(normalizedHostname, this, SLOT(onHostResolved(QHostInfo)));
         return true;
     }

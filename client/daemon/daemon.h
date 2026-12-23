@@ -32,6 +32,11 @@ class Daemon : public QObject {
 
   static bool parseConfig(const QJsonObject& obj, InterfaceConfig& config);
 
+#ifdef Q_OS_WIN
+  void setActivationCancellation(std::function<bool()> check) {
+    m_cancelActivation = std::move(check);
+  }
+#endif
   virtual bool activate(const InterfaceConfig& config);
   virtual bool deactivate(bool emitSignals = true);
   virtual QJsonObject getStatus();
@@ -57,6 +62,10 @@ class Daemon : public QObject {
 
  private:
   bool maybeUpdateResolvers(const InterfaceConfig& config);
+#ifdef Q_OS_WIN
+  std::function<bool()> m_cancelActivation;
+  bool addExclusionRoutes(const QStringList& addresses);
+#endif
   bool addExclusionRoute(const IPAddress& address);
   bool delExclusionRoute(const IPAddress& address);
 

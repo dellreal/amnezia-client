@@ -5,6 +5,9 @@
 #include "windowsroutemonitor.h"
 
 #include <QScopeGuard>
+#include <QThread>
+#include <QTimer>
+#include <QElapsedTimer>
 
 #include "leakdetector.h"
 #include "logger.h"
@@ -24,11 +27,15 @@ constexpr const ULONG EXCLUSION_ROUTE_METRIC = 0x5e72;
 static void routeChangeCallback(PVOID context, PMIB_IPFORWARD_ROW2 row,
                                 MIB_NOTIFICATION_TYPE type) {
   WindowsRouteMonitor* monitor = (WindowsRouteMonitor*)context;
-  Q_UNUSED(type);
+  if (!row) return;
 
   // Ignore route changes that we created.
   if ((row->Protocol == MIB_IPPROTO_NETMGMT) &&
       (row->Metric == EXCLUSION_ROUTE_METRIC)) {
+    QMetaObject::invokeMethod(monitor, [monitor, route = *row, type] {
+      if (type == MibDeleteInstance || !monitor->ownsExclusion(route))
+        monitor->scheduleRefresh();
+    }, Qt::QueuedConnection);
     return;
   }
   if (monitor->getLuid() == row->InterfaceLuid.Value) {
@@ -36,7 +43,7 @@ static void routeChangeCallback(PVOID context, PMIB_IPFORWARD_ROW2 row,
   }
 
   // Invoke the route changed signal to do the real work in Qt.
-  QMetaObject::invokeMethod(monitor, "routeChanged", Qt::QueuedConnection);
+  QMetaObject::invokeMethod(monitor, "scheduleRefresh", Qt::QueuedConnection);
 }
 
 // Perform prefix matching comparison on IP addresses in host order.
@@ -63,7 +70,7 @@ WindowsRouteMonitor::WindowsRouteMonitor(quint64 luid, QObject* parent)
   MZ_COUNT_CTOR(WindowsRouteMonitor);
   logger.debug() << "WindowsRouteMonitor created.";
 
-  NotifyRouteChange2(AF_INET, routeChangeCallback, this, FALSE, &m_routeHandle);
+  NotifyRouteChange2(AF_UNSPEC, routeChangeCallback, this, FALSE, &m_routeHandle);
 }
 
 WindowsRouteMonitor::~WindowsRouteMonitor() {
@@ -75,12 +82,12 @@ WindowsRouteMonitor::~WindowsRouteMonitor() {
   logger.debug() << "WindowsRouteMonitor destroyed.";
 }
 
-void WindowsRouteMonitor::updateInterfaceMetrics(int family) {
+bool WindowsRouteMonitor::updateInterfaceMetrics(int family) {
   PMIB_IPINTERFACE_TABLE table;
   DWORD result = GetIpInterfaceTable(family, &table);
   if (result != NO_ERROR) {
     logger.warning() << "Failed to retrive interface table." << result;
-    return;
+    return false;
   }
   auto guard = qScopeGuard([&] { FreeMibTable(table); });
 
@@ -113,9 +120,21 @@ void WindowsRouteMonitor::updateInterfaceMetrics(int family) {
       m_interfaceMetricsIpv6[row->InterfaceLuid.Value] = row->Metric;
     }
   }
+  return true;
 }
 
-void WindowsRouteMonitor::updateExclusionRoute(MIB_IPFORWARD_ROW2* data,
+bool WindowsRouteMonitor::ownsExclusion(const MIB_IPFORWARD_ROW2& row) const {
+  if (row.Protocol != MIB_IPPROTO_NETMGMT || row.Metric != EXCLUSION_ROUTE_METRIC)
+    return false;
+  const auto& dest = row.DestinationPrefix;
+  const IPAddress key(prefixToAddress(&dest), dest.PrefixLength);
+  const auto* saved = m_exclusionRoutes.value(key);
+  return saved && saved->InterfaceLuid.Value &&
+         saved->InterfaceLuid.Value == row.InterfaceLuid.Value &&
+         memcmp(&saved->NextHop, &row.NextHop, sizeof(SOCKADDR_INET)) == 0;
+}
+
+bool WindowsRouteMonitor::updateExclusionRoute(MIB_IPFORWARD_ROW2* data,
                                                void* ptable) {
   PMIB_IPFORWARD_TABLE2 table = reinterpret_cast<PMIB_IPFORWARD_TABLE2>(ptable);
   SOCKADDR_INET nexthop = {};
@@ -134,7 +153,7 @@ void WindowsRouteMonitor::updateExclusionRoute(MIB_IPFORWARD_ROW2* data,
       continue;
     }
     // Ignore routes of our own creation.
-    if ((row->Protocol == data->Protocol) && (row->Metric == data->Metric)) {
+    if (ownsExclusion(*row)) {
       continue;
     }
 
@@ -181,10 +200,12 @@ void WindowsRouteMonitor::updateExclusionRoute(MIB_IPFORWARD_ROW2* data,
     }
   }
 
+  if (bestMatch < 0 && !data->InterfaceLuid.Value) return false;
+
   // If neither the interface nor next-hop have changed, then do nothing.
   if (data->InterfaceLuid.Value == bestLuid &&
       memcmp(&nexthop, &data->NextHop, sizeof(SOCKADDR_INET)) == 0) {
-    return;
+    return true;
   }
 
   // Delete the previous routing table entry, if any.
@@ -192,6 +213,7 @@ void WindowsRouteMonitor::updateExclusionRoute(MIB_IPFORWARD_ROW2* data,
     DWORD result = DeleteIpForwardEntry2(data);
     if ((result != NO_ERROR) && (result != ERROR_NOT_FOUND)) {
       logger.error() << "Failed to delete route:" << result;
+      return false;
     }
   }
 
@@ -202,8 +224,11 @@ void WindowsRouteMonitor::updateExclusionRoute(MIB_IPFORWARD_ROW2* data,
     DWORD result = CreateIpForwardEntry2(data);
     if (result != NO_ERROR) {
       logger.error() << "Failed to update route:" << result;
+      data->InterfaceLuid.Value = 0;
+      return false;
     }
   }
+  return bestMatch >= 0;
 }
 
 // static
@@ -258,7 +283,7 @@ void WindowsRouteMonitor::updateCapturedRoutes(int family) {
 
   PMIB_IPFORWARD_TABLE2 table;
   DWORD error = GetIpForwardTable2(family, &table);
-  if (error != NO_ERROR) {
+  if (error == NO_ERROR) {
     updateCapturedRoutes(family, table);
     FreeMibTable(table);
   }
@@ -281,8 +306,7 @@ void WindowsRouteMonitor::updateCapturedRoutes(int family, void* ptable) {
       continue;
     }
     // Ignore routes of our own creation.
-    if ((row->Protocol == MIB_IPPROTO_NETMGMT) &&
-        (row->Metric == EXCLUSION_ROUTE_METRIC)) {
+    if (ownsExclusion(*row)) {
       continue;
     }
     // Ignore routes which should be excluded.
@@ -356,7 +380,7 @@ void WindowsRouteMonitor::updateCapturedRoutes(int family, void* ptable) {
     logger.debug() << "Removing route capture for" << i.key().toString();
 
     // Otherwise, this route is no longer in use.
-    DWORD result = DeleteIpForwardEntry2(data);
+    DWORD result = data->InterfaceLuid.Value ? DeleteIpForwardEntry2(data) : NO_ERROR;
     if ((result != NO_ERROR) && (result != ERROR_NOT_FOUND)) {
       logger.error() << "Failed to delete route:" << result;
     }
@@ -366,20 +390,10 @@ void WindowsRouteMonitor::updateCapturedRoutes(int family, void* ptable) {
 }
 
 bool WindowsRouteMonitor::addExclusionRoute(const IPAddress& prefix) {
-  logger.debug() << "Adding exclusion route for" << prefix.toString();
+  return addExclusionRoutes({prefix});
+}
 
-  // Silently ignore non-routeable addresses.
-  QHostAddress addr = prefix.address();
-  if (addr.isLoopback() || addr.isBroadcast() || addr.isLinkLocal() ||
-      addr.isMulticast()) {
-    return true;
-  }
-
-  if (m_exclusionRoutes.contains(prefix)) {
-    logger.warning() << "Exclusion route already exists";
-    return false;
-  }
-
+static MIB_IPFORWARD_ROW2* makeExclusionRoute(const IPAddress& prefix) {
   // Allocate and initialize the MIB routing table row.
   MIB_IPFORWARD_ROW2* data = new MIB_IPFORWARD_ROW2;
   InitializeIpForwardEntry(data);
@@ -409,43 +423,90 @@ bool WindowsRouteMonitor::addExclusionRoute(const IPAddress& prefix) {
   data->Immortal = false;
   data->Age = 0;
 
-  PMIB_IPFORWARD_TABLE2 table;
-  int family;
-  if (prefix.address().protocol() == QAbstractSocket::IPv6Protocol) {
-    family = AF_INET6;
-  } else {
-    family = AF_INET;
+  return data;
+}
+
+bool WindowsRouteMonitor::addExclusionRoutes(
+    const QList<IPAddress>& prefixes, const std::function<bool()>& cancelled) {
+  if (prefixes.isEmpty()) return true;
+  QElapsedTimer clock;
+  clock.start();
+  QList<IPAddress> pending;
+  QHash<IPAddress, int> counts;
+  for (const auto& prefix : prefixes) {
+    const auto& addr = prefix.address();
+    if (addr.isNull()) return false;
+    if (addr.isLoopback() || addr.isBroadcast() || addr.isLinkLocal() ||
+        addr.isMulticast()) continue;
+    if (++counts[prefix] == 1 && !m_exclusionRoutes.contains(prefix))
+      pending.append(prefix);
   }
 
-  DWORD result = GetIpForwardTable2(family, &table);
-  if (result != NO_ERROR) {
-    logger.error() << "Failed to fetch routing table:" << result;
-    delete data;
-    return false;
+  PMIB_IPFORWARD_TABLE2 table = nullptr;
+  auto release = qScopeGuard([&] {
+    if (table) FreeMibTable(table);
+  });
+  if (!pending.isEmpty()) {
+    DWORD result = GetIpForwardTable2(AF_UNSPEC, &table);
+    if (result != NO_ERROR || !updateInterfaceMetrics(AF_UNSPEC)) {
+      logger.error() << "Exclusion snapshot failed" << result;
+      return false;
+    }
   }
-  updateInterfaceMetrics(family);
-  updateCapturedRoutes(family, table);
-  updateExclusionRoute(data, table);
-  FreeMibTable(table);
-
-  m_exclusionRoutes[prefix] = data;
+  QList<IPAddress> added;
+  auto rollback = qScopeGuard([&] {
+    for (const auto& key : added) {
+      auto* row = m_exclusionRoutes.take(key);
+      if (row->InterfaceLuid.Value) {
+        DWORD result = DeleteIpForwardEntry2(row);
+        if (result != NO_ERROR && result != ERROR_NOT_FOUND) {
+          logger.error() << "Exclusion rollback failed" << result;
+          m_exclusionRoutes.insert(key, row);
+          continue;
+        }
+      }
+      delete row;
+    }
+  });
+  auto interrupted = [&] {
+    return QThread::currentThread()->isInterruptionRequested() ||
+           (cancelled && cancelled());
+  };
+  for (const auto& prefix : pending) {
+    if (interrupted()) return false;
+    auto* row = makeExclusionRoute(prefix);
+    if (!updateExclusionRoute(row, table)) {
+      delete row;
+      return false;
+    }
+    m_exclusionRoutes.insert(prefix, row);
+    added.append(prefix);
+  }
+  if (interrupted()) return false;
+  if (table) updateCapturedRoutes(AF_UNSPEC, table);
+  for (auto it = counts.cbegin(); it != counts.cend(); ++it)
+    m_references[it.key()] += it.value();
+  rollback.dismiss();
+  logger.debug() << "Exclusions installed" << pending.size()
+                 << "snapshots" << (table ? 1 : 0) << "ms" << clock.elapsed();
   return true;
 }
 
 bool WindowsRouteMonitor::deleteExclusionRoute(const IPAddress& prefix) {
-  logger.debug() << "Deleting exclusion route for"
-                 << prefix.address().toString();
-
+  auto ref = m_references.find(prefix);
+  if (ref == m_references.end() || --ref.value() > 0) return true;
+  m_references.erase(ref);
   MIB_IPFORWARD_ROW2* data = m_exclusionRoutes.take(prefix);
   if (data == nullptr) {
     return true;
   }
 
-  DWORD result = DeleteIpForwardEntry2(data);
+  DWORD result = data->InterfaceLuid.Value ? DeleteIpForwardEntry2(data) : NO_ERROR;
   if ((result != ERROR_NOT_FOUND) && (result != NO_ERROR)) {
-    logger.error() << "Failed to delete route to"
-                   << prefix.toString()
-                   << "result:" << result;
+    logger.error() << "Failed to delete exclusion route" << result;
+    m_exclusionRoutes.insert(prefix, data);
+    m_references.insert(prefix, 1);
+    return false;
   }
 
   // Captured routes might have changed.
@@ -459,7 +520,7 @@ void WindowsRouteMonitor::flushRouteTable(
     QHash<IPAddress, MIB_IPFORWARD_ROW2*>& table) {
   for (auto i = table.begin(); i != table.end(); i++) {
     MIB_IPFORWARD_ROW2* data = i.value();
-    DWORD result = DeleteIpForwardEntry2(data);
+    DWORD result = data->InterfaceLuid.Value ? DeleteIpForwardEntry2(data) : NO_ERROR;
     if ((result != ERROR_NOT_FOUND) && (result != NO_ERROR)) {
       logger.error() << "Failed to delete route to"
                      << i.key().toString()
@@ -480,8 +541,33 @@ void WindowsRouteMonitor::setDetaultRouteCapture(bool enable) {
   }
 }
 
+void WindowsRouteMonitor::scheduleRefresh() {
+  ++m_notifications;
+  if (m_refreshPending) return;
+  m_refreshPending = true;
+  QTimer::singleShot(0, this, [this] {
+    logger.debug() << "Batched route notifications" << m_notifications;
+    m_notifications = 0;
+    m_refreshPending = false;
+    routeChanged();
+  });
+}
+
 void WindowsRouteMonitor::routeChanged() {
   logger.debug() << "Routes changed";
+  for (auto it = m_exclusionRoutes.begin(); it != m_exclusionRoutes.end();) {
+    if (m_references.contains(it.key())) {
+      ++it;
+      continue;
+    }
+    DWORD error = DeleteIpForwardEntry2(it.value());
+    if (error == NO_ERROR || error == ERROR_NOT_FOUND) {
+      delete it.value();
+      it = m_exclusionRoutes.erase(it);
+    } else {
+      ++it;
+    }
+  }
 
   PMIB_IPFORWARD_TABLE2 table;
   DWORD result = GetIpForwardTable2(AF_UNSPEC, &table);
@@ -490,7 +576,10 @@ void WindowsRouteMonitor::routeChanged() {
     return;
   }
 
-  updateInterfaceMetrics(AF_UNSPEC);
+  if (!updateInterfaceMetrics(AF_UNSPEC)) {
+    FreeMibTable(table);
+    return;
+  }
   updateCapturedRoutes(AF_UNSPEC, table);
   for (MIB_IPFORWARD_ROW2* data : m_exclusionRoutes) {
     updateExclusionRoute(data, table);

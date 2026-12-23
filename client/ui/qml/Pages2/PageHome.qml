@@ -338,14 +338,21 @@ PageType {
                     onClicked: containersSheet.open()
                 }
 
-                BodyTextType {
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: containersDropDown.visible ? 24 : 16
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16
 
-                    text: qsTr("Servers")
-                    color: AmneziaStyle.color.textTertiary
+                    BodyTextType {
+                        Layout.fillWidth: true
+                        text: qsTr("Servers")
+                        color: AmneziaStyle.color.textTertiary
+                    }
+
+                    ServerPingButton {
+                        listOpen: drawer.opened
+                    }
                 }
             }
 

@@ -2,7 +2,15 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#ifdef _WIN32
+    #include "core/utils/windowsConnectionTiming.h"
+#endif
+
 #include "daemonlocalserverconnection.h"
+#ifdef Q_OS_WIN
+#  include "activationCancellation.h"
+#  include <QScopeGuard>
+#endif
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -104,6 +112,9 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
   }
 
   if (type == "activate") {
+#ifdef Q_OS_WIN
+    recordConnectionStage("IPC receive");
+#endif
     InterfaceConfig config;
     if (!Daemon::parseConfig(obj, config)) {
       logger.error() << "Invalid configuration";
@@ -111,6 +122,13 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
       return;
     }
 
+#ifdef Q_OS_WIN
+    auto *daemon = Daemon::instance();
+    daemon->setActivationCancellation([this, count = 0]() mutable {
+      return ((count++ % 64) == 0) && activationCancelled(m_socket, m_buffer);
+    });
+    auto reset = qScopeGuard([daemon] { daemon->setActivationCancellation({}); });
+#endif
     if (!Daemon::instance()->activate(config)) {
       logger.error() << "Failed to activate the interface";
       emit disconnected();

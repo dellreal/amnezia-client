@@ -1,3 +1,8 @@
+#ifdef _WIN32
+    #include <winsock2.h>
+    #include <iphlpapi.h>
+    #include <windows.h>
+#endif
 #include "ipcserverprocess.h"
 #include "ipc.h"
 #include <QProcess>
@@ -24,8 +29,36 @@ IpcServerProcess::IpcServerProcess(QObject *parent) :
 
 IpcServerProcess::~IpcServerProcess()
 {
+#ifdef Q_OS_WIN
+    stopTunnel();
+#endif
     qDebug() << "IpcServerProcess::~IpcServerProcess";
 }
+
+#ifdef Q_OS_WIN
+bool IpcServerProcess::ownsTun(const QString &name) const
+{
+    return !name.isEmpty() && name == m_tunName && m_child && WaitForSingleObject(m_child, 0) == WAIT_TIMEOUT;
+}
+
+void IpcServerProcess::stopTunnel()
+{
+    m_tunName.clear();
+    if (m_job) {
+        CloseHandle(m_job);
+        m_job = nullptr;
+    }
+    if (m_child) {
+        CloseHandle(m_child);
+        m_child = nullptr;
+    }
+    if (m_program == amnezia::PermittedProcess::Tun2Socks && m_process->state() != QProcess::NotRunning) {
+        m_process->kill();
+        if (!m_process->waitForFinished(1500))
+            qWarning() << "Timed out stopping owned tun2socks";
+    }
+}
+#endif
 
 void IpcServerProcess::start()
 {
@@ -33,9 +66,50 @@ void IpcServerProcess::start()
         qDebug() << "IpcServerProcess failed to start, program is empty";
     }
 
+#ifdef Q_OS_WIN
+    if (m_program == amnezia::PermittedProcess::Tun2Socks) {
+        if (m_child || m_process->state() != QProcess::NotRunning)
+            return;
+        const auto args = m_process->arguments();
+        const int device = args.indexOf("-device");
+        const QString alias = args.value(device + 1).mid(6);
+        NET_LUID prior{};
+        if (device < 0 || args.count("-device") != 1 || !alias.startsWith("amn-")
+            || QUuid::fromString(alias.mid(4)).isNull()
+            || ConvertInterfaceAliasToLuid(reinterpret_cast<const wchar_t *>(alias.utf16()), &prior) == NO_ERROR) {
+            qCritical() << "TUN alias unavailable";
+            emit errorOccurred(QProcess::FailedToStart);
+            return;
+        }
+        m_job = CreateJobObjectW(nullptr, nullptr);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!m_job || !SetInformationJobObject(m_job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
+            qCritical() << "TUN job creation failed" << GetLastError();
+            stopTunnel();
+            emit errorOccurred(QProcess::FailedToStart);
+            return;
+        }
+        m_process->start();
+        if (!m_process->waitForStarted(3000)) {
+            stopTunnel();
+            return;
+        }
+        m_child = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, DWORD(m_process->processId()));
+        if (!m_child || !AssignProcessToJobObject(m_job, m_child)) {
+            qCritical() << "TUN job assignment failed" << GetLastError();
+            stopTunnel();
+            emit errorOccurred(QProcess::FailedToStart);
+            return;
+        }
+        m_tunName = alias;
+        return;
+    }
+#else
     Utils::killProcessByName(m_process->program());
+#endif
     m_process->start();
-    qDebug() << "IpcServerProcess started, " << m_process->program() << m_process->arguments();
+    qDebug() << "IpcServerProcess started" << m_program;
 
     m_process->waitForStarted();
 }
@@ -45,6 +119,12 @@ void IpcServerProcess::terminate() {
 }
 
 void IpcServerProcess::kill() {
+#ifdef Q_OS_WIN
+    if (m_job) {
+        stopTunnel();
+        return;
+    }
+#endif
     m_process->kill();
 }
 
@@ -66,7 +146,8 @@ void IpcServerProcess::setInputChannelMode(QProcess::InputChannelMode mode)
 void IpcServerProcess::setNativeArguments(const QString &arguments)
 {
 #ifdef Q_OS_WIN
-    m_process->setNativeArguments(arguments);
+    if (m_program != amnezia::PermittedProcess::Tun2Socks)
+        m_process->setNativeArguments(arguments);
 #endif
 }
 
@@ -79,9 +160,15 @@ void IpcServerProcess::setProgram(int programId)
 {
     Q_ASSERT(programId > static_cast<int>(amnezia::PermittedProcess::Invalid) &&
              programId < static_cast<int>(amnezia::PermittedProcess::PermittedProcessCount));
+#ifdef Q_OS_WIN
+    if (m_job) return;
+    m_process->setNativeArguments({});
+#endif
     m_program = static_cast<amnezia::PermittedProcess>(programId);
     m_process->setProgram(amnezia::permittedProcessPath(m_program));
-    m_process->setArguments({});
+#ifdef Q_OS_WIN
+    if (isTunnel()) m_process->setArguments({});
+#endif
 }
 
 void IpcServerProcess::setWorkingDirectory(const QString &dir)

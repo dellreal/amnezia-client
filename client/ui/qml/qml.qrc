@@ -8,6 +8,8 @@
         <file>Components/CountryListItem.qml</file>
         <file>Components/FavoriteButton.qml</file>
         <file>Components/ServerListItem.qml</file>
+        <file>Components/ServerPingLabel.qml</file>
+        <file>Components/ServerPingButton.qml</file>
         <file>Components/UpdateSupportDrawer.qml</file>
         <file>Components/PromoBanner.qml</file>
         <file>Components/ConnectButton.qml</file>

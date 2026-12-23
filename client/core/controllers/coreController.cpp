@@ -294,7 +294,13 @@ void CoreController::initLogging()
             qWarning() << "Initialization of debug subsystem failed";
         }
     }
+#ifdef AMNEZIA_PORTABLE
+    if (enabled) {
+        Logger::setServiceLogsEnabled(true);
+    }
+#else
     Logger::setServiceLogsEnabled(enabled);
+#endif
 #endif
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     if (m_appSettingsRepository->isSaveLogs()) {

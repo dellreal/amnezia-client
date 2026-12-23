@@ -9,6 +9,9 @@ function(amnezia_copy_runtime_dlls)
     get_property(_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(_target ${_targets})
         get_target_property(_type ${_target} TYPE)
+        if(_target MATCHES "^(WinTunReadyTest|WinExclusionRoutesTest|ServerLatencyTest)$")
+            continue()
+        endif()
         if(_type STREQUAL "EXECUTABLE")
             add_custom_command(TARGET ${_target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -54,11 +57,11 @@ target_link_libraries(test_common PUBLIC
 
 target_compile_definitions(test_common PUBLIC AMNEZIA_BUILD_TESTS)
 
-target_include_directories(test_common PUBLIC
+target_include_directories(test_common BEFORE PUBLIC
+    ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/..
     ${CMAKE_CURRENT_BINARY_DIR}/..
-    ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 if(NOT ANDROID)
@@ -467,6 +470,29 @@ endif()
 
 enable_testing()
 
+if(WIN32)
+    add_executable(WinTunReadyTest testWinTunReady.cpp ../../ipc/ipcserverprocess.cpp)
+    target_include_directories(WinTunReadyTest PRIVATE ../../service/server ../../ipc ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(WinTunReadyTest PRIVATE Qt6::Core5Compat Qt6::RemoteObjects)
+    qt_add_repc_sources(WinTunReadyTest ../../ipc/ipc_process_interface.rep)
+
+    add_executable(WinExclusionRoutesTest
+        testWinExclusionRoutes.cpp
+        ../platforms/windows/daemon/windowsroutemonitor.h
+        ../mozilla/shared/ipaddress.cpp
+    )
+    target_include_directories(WinExclusionRoutesTest BEFORE PRIVATE routeFakes ../daemon ../platforms/windows/daemon ../mozilla/shared)
+
+    add_executable(ServerLatencyTest testServerLatency.cpp ../platforms/windows/serverLatency.cpp)
+    target_include_directories(ServerLatencyTest PRIVATE ../platforms/windows)
+    target_link_libraries(ServerLatencyTest PRIVATE Qt6::Concurrent)
+
+    foreach(test IN ITEMS WinTunReadyTest WinExclusionRoutesTest ServerLatencyTest)
+        target_link_libraries(${test} PRIVATE Qt6::Network Qt6::Test ws2_32 iphlpapi)
+        add_test(NAME ${test} COMMAND ${test})
+    endforeach()
+endif()
+
 if(NOT ANDROID)
     add_test(NAME MultipleImportsTest              COMMAND test_multiple_imports)
     add_test(NAME ServerEditTest                   COMMAND test_server_edit)
@@ -492,6 +518,10 @@ if(NOT ANDROID)
     add_test(NAME ConnectionTest                   COMMAND test_connection)
     add_test(NAME OpenSSLLibraryTest               COMMAND test_openssl_library)
     add_test(NAME LogsControllerTest               COMMAND test_logs_controller)
+    if(WIN32)
+        set_tests_properties(ServersModelSyncTest UiServersModelAndControllerTest UiIpModelAndControllerTest
+            PROPERTIES ENVIRONMENT "AMNEZIA_OFFLINE_TEST=1")
+    endif()
 endif()
 
 # Android tests are executed on-device via androidtestrunner in CI (see .github/workflows/tests.yml).

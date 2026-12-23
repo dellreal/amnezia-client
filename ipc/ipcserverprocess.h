@@ -14,6 +14,11 @@ public:
     explicit IpcServerProcess(QObject *parent = nullptr);
     virtual ~IpcServerProcess();
 
+#ifdef Q_OS_WIN
+    bool isTunnel() const { return m_program == amnezia::PermittedProcess::Tun2Socks; }
+    bool ownsTun(const QString &name) const;
+    void stopTunnel();
+#endif
     void start() override;
     void terminate() override;
     void kill() override;
@@ -40,6 +45,11 @@ signals:
 private:
     amnezia::PermittedProcess m_program = amnezia::PermittedProcess::Invalid;
     QSharedPointer<QProcess> m_process;
+#ifdef Q_OS_WIN
+    QString m_tunName;
+    void *m_job = nullptr;
+    void *m_child = nullptr;
+#endif
 };
 
 #else

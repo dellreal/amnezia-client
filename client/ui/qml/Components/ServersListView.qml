@@ -47,6 +47,7 @@ ListViewType {
         width: root.width - root.leftMargin - root.rightMargin
 
         text: name
+        latency: Qt.platform.os === "windows" ? serverPing : -3
         subtitle: subscriptionAlert
                   ? (isSubscriptionExpired ? qsTr("Subscription expired. Please renew") : qsTr("Subscription expiring soon"))
                   : serverDescription

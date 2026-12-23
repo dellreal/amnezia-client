@@ -22,6 +22,9 @@ struct ServerDescription
     QString serverName;
     QString baseDescription;
     QString hostName;
+#ifdef Q_OS_WIN
+    QString latencyHost;
+#endif
 
     int configVersion = 0;
 

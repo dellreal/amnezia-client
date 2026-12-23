@@ -15,9 +15,15 @@
 #include "platforms/windows/windowsutils.h"
 #include "windowsdaemon.h"
 
+#ifdef AMNEZIA_PORTABLE
+#define TUNNEL_NAMED_PIPE \
+  "\\\\."                 \
+  "\\pipe\\ProtectedPrefix\\Administrators\\AmneziaWG\\AmneziaPortable"
+#else
 #define TUNNEL_NAMED_PIPE \
   "\\\\."                 \
   "\\pipe\\ProtectedPrefix\\Administrators\\AmneziaWG\\AmneziaVPN"
+#endif
 
 constexpr uint32_t WINDOWS_TUNNEL_MONITOR_TIMEOUT_MSEC = 2000;
 
@@ -35,6 +41,7 @@ WindowsTunnelService::WindowsTunnelService(QObject* parent) : QObject(parent) {
   m_scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_ALL_ACCESS);
   if (m_scm == nullptr) {
     WindowsUtils::windowsLog("Failed to open SCManager");
+#ifndef AMNEZIA_PORTABLE
   }
 
   // Is the service already running? Terminate it.
@@ -44,6 +51,7 @@ WindowsTunnelService::WindowsTunnelService(QObject* parent) : QObject(parent) {
     logger.info() << "Tunnel already exists. Terminating it.";
     stopAndDeleteTunnelService(service);
     CloseServiceHandle(service);
+#endif
   }
 
   connect(&m_timer, &QTimer::timeout, this, &WindowsTunnelService::timeout);
@@ -120,24 +128,27 @@ bool WindowsTunnelService::start(const QString& configData) {
   SC_HANDLE service = nullptr;
   auto guard = qScopeGuard([&] {
     if (service) {
+      stopAndDeleteTunnelService(service);
       CloseServiceHandle(service);
     }
     m_logthread.quit();
     m_logthread.wait();
-    delete m_logworker;
     m_logworker = nullptr;
   });
 
+#ifndef AMNEZIA_PORTABLE
   // Let's see if we have to delete a previous instance.
   service = OpenService(scm, TUNNEL_SERVICE_NAME, SERVICE_ALL_ACCESS);
   if (service) {
     logger.debug() << "An existing service has been detected. Let's close it.";
-    if (!stopAndDeleteTunnelService(service)) {
-      return false;
-    }
+    const bool removed = stopAndDeleteTunnelService(service);
     CloseServiceHandle(service);
     service = nullptr;
+    if (!removed) {
+      return false;
+    }
   }
+#endif
 
   QString serviceCmdline;
   {
@@ -148,7 +159,11 @@ bool WindowsTunnelService::start(const QString& configData) {
 
   logger.debug() << "Service:" << qApp->applicationFilePath();
 
+#ifdef AMNEZIA_PORTABLE
+  service = CreateService(scm, TUNNEL_SERVICE_NAME, L"Amnezia Portable (tunnel)",
+#else
   service = CreateService(scm, TUNNEL_SERVICE_NAME, L"Amnezia VPN (tunnel)",
+#endif
                           SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS,
                           SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL,
                           (const wchar_t*)serviceCmdline.utf16(), nullptr, 0,

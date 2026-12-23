@@ -1,7 +1,14 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+#ifdef _WIN32
+    #include "core/utils/windowsConnectionTiming.h"
+#endif
+
 #include "localsocketcontroller.h"
+#ifdef AMNEZIA_PORTABLE
+#include "../../common/portableSession.h"
+#endif
 
 #include <stdint.h>
 
@@ -104,7 +111,11 @@ void LocalSocketController::initializeInternal() {
   m_daemonState = eInitializing;
 
 #ifdef MZ_WINDOWS
+#ifdef AMNEZIA_PORTABLE
+  QString path = portable::daemonPath();
+#else
   QString path = "\\\\.\\pipe\\amneziavpn";
+#endif
 #else
   QString path = "/var/run/amneziavpn/daemon.socket";
   if (!QFileInfo::exists(path)) {
@@ -261,6 +272,9 @@ void LocalSocketController::activate(const QJsonObject &rawConfig) {
     }
   }
 
+#ifdef Q_OS_WIN
+  recordConnectionStage("IPC send", jsExcludedAddresses.size());
+#endif
   write(json);
 }
 

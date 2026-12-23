@@ -8,7 +8,12 @@
 
 #include "../client/core/utils/utilities.h"
 
+#ifdef AMNEZIA_PORTABLE
+#include "../common/portableSession.h"
+#define IPC_SERVICE_URL (QStringLiteral("local:AmneziaPortable-Ipc-") + portable::sessionId())
+#else
 #define IPC_SERVICE_URL "local:AmneziaVpnIpcInterface"
+#endif
 
 namespace amnezia {
 

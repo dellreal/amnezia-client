@@ -7766,4 +7766,26 @@ Remove the server from the app to continue.</source>
         <translation>Невозможно удалить сервер во время активного соединения</translation>
     </message>
 </context>
+<context>
+    <name>ServerPingButton</name>
+    <message>
+        <source>Refresh ping</source>
+        <translation>Обновить пинг</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPingLabel</name>
+    <message>
+        <source>No reply</source>
+        <translation>Нет ответа</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 мс</translation>
+    </message>
+    <message>
+        <source>VPN on</source>
+        <translation>VPN вкл.</translation>
+    </message>
+</context>
 </TS>

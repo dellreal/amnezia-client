@@ -35,6 +35,12 @@ private:
     int m_socksPort = 10808;
 
     QSharedPointer<IpcProcessInterfaceReplica> m_tun2socksProcess;
+    quint64 m_attempt = 0;
+#ifdef Q_OS_WIN
+    QString tunName;
+    QByteArray m_startOutput;
+    bool m_stackReady = false;
+#endif
     int m_tun2socksRetryCount = 0;
     static constexpr int maxTun2SocksRetries = 5;
     static constexpr int tun2socksRetryDelayMs = 400;

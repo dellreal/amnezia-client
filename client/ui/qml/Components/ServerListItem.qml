@@ -11,8 +11,13 @@ RadioItemType {
     id: root
 
     property bool showWarning: false
+    property int latency: -3
 
     signal settingsRequested()
+
+    ServerPingLabel {
+        latency: root.latency
+    }
 
     Item {
         Layout.preferredWidth: 48

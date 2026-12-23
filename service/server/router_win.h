@@ -45,7 +45,9 @@ public:
     bool StartRoutingIpv6();
     bool StopRoutingIpv6();
 
-    bool createTun(const QString &dev, const QString &subnet);
+    quint64 tunLuid(const QString &dev) const;
+    int bindTun(const QString &dev, const QString &subnet, quint64 id);
+    void releaseTun(const QString &dev);
     void suspendWcmSvc(bool suspend);
     bool updateResolvers(const QString& ifname, const QList<QHostAddress>& resolvers);
     bool restoreResolvers();
@@ -66,6 +68,12 @@ private:
 
 private:
     RouterWin() {m_dnsUtil = new DnsUtilsWindows(this);}
+    QString m_tunName;
+    QString m_tunGateway;
+    NET_LUID m_tunLuid{};
+    QStringList m_ipv6Added;
+    int m_ipv6Loopback = 0;
+    QList<MIB_IPFORWARDROW> m_tunRoutes;
     QMultiMap<QString, MIB_IPFORWARDROW> m_ipForwardRows;
     bool m_suspended = false;
     DnsUtilsWindows *m_dnsUtil; 

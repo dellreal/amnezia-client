@@ -10,6 +10,7 @@
 #include <QHostAddress>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 
 #include "daemon/wireguardutils.h"
 #include "windowsroutemonitor.h"
@@ -30,7 +31,11 @@ class WireguardUtilsWindows final : public WireguardUtils {
   QString interfaceName() override {
     return WireguardUtilsWindows::s_interfaceName();
   }
+#ifdef AMNEZIA_PORTABLE
+  static const QString s_interfaceName() { return "AmneziaPortable"; }
+#else
   static const QString s_interfaceName() { return "AmneziaVPN"; }
+#endif
   bool addInterface(const InterfaceConfig& config) override;
   bool deleteInterface() override;
 
@@ -42,6 +47,8 @@ class WireguardUtilsWindows final : public WireguardUtils {
   bool deleteRoutePrefix(const IPAddress& prefix) override;
 
   bool addExclusionRoute(const IPAddress& prefix) override;
+  bool addExclusionRoutes(const QList<IPAddress>& prefixes,
+                          const std::function<bool()>& cancelled) override;
   bool deleteExclusionRoute(const IPAddress& prefix) override;
 
   bool WireguardUtilsWindows::excludeLocalNetworks(const QList<IPAddress>& addresses) override;
@@ -53,6 +60,7 @@ class WireguardUtilsWindows final : public WireguardUtils {
   WireguardUtilsWindows(QObject* parent, WindowsFirewall* fw);
   void buildMibForwardRow(const IPAddress& prefix, void* row);
 
+  QSet<IPAddress> m_ownedRoutes;
   quint64 m_luid = 0;
   WindowsTunnelService m_tunnel;
   QPointer<WindowsRouteMonitor> m_routeMonitor;

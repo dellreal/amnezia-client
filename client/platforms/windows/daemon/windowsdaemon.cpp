@@ -37,7 +37,11 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
 
   m_wgutils = WireguardUtilsWindows::create(m_firewallManager, this);
   m_dnsutils = new DnsUtilsWindows(this);
+#ifdef AMNEZIA_PORTABLE
+  m_splitTunnelManager.reset();
+#else
   m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
+#endif
 
   connect(m_wgutils.get(), &WireguardUtilsWindows::backendFailure, this,
           &WindowsDaemon::monitorBackendFailure);

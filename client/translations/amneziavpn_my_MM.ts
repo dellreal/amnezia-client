@@ -7664,4 +7664,26 @@ Remove the server from the app to continue.</source>
         <translation>ချိတ်ဆက်မှုရှိနေချိန်အတွင်း ဆာဗာကို ဖယ်ရှား၍မရပါ</translation>
     </message>
 </context>
+<context>
+    <name>ServerPingButton</name>
+    <message>
+        <source>Refresh ping</source>
+        <translation>ပင်း ပြန်တိုင်းရန်</translation>
+    </message>
+</context>
+<context>
+    <name>ServerPingLabel</name>
+    <message>
+        <source>No reply</source>
+        <translation>တုံ့ပြန်မှုမရှိပါ</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 ms</translation>
+    </message>
+    <message>
+        <source>VPN on</source>
+        <translation>VPN ဖွင့်ထားသည်</translation>
+    </message>
+</context>
 </TS>
