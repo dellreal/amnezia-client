@@ -1,13 +1,15 @@
 # Amnezia VPN
 
-**Форк Dellreal для Windows** · [Portable, установщик, подпись и ограничения](deploy/WINDOWS_DELLREAL.md)
+**Форк Dellreal для Windows x64** · [Запуск, сборка и подпись](deploy/WINDOWS_DELLREAL.md) · [Настройка исключений](deploy/WINDOWS_DELLREAL.md#обновление-исключений)
+
+В Portable и установленной версии можно обновлять списки GitHub по расписанию без разрыва VPN. В режиме «Напрямую» клиент применяет общий и личный списки при импорте, подключении и переподключении.
 
 ### _Лучший клиент для создания VPN на собственном сервере_
 
 [![Build Status](https://github.com/amnezia-vpn/amnezia-client/actions/workflows/deploy.yml/badge.svg?branch=dev)](https://github.com/amnezia-vpn/amnezia-client/actions/workflows/deploy.yml?query=branch:dev)
 [![Gitpod ready-to-code](https://img.shields.io/badge/Gitpod-ready--to--code-blue?logo=gitpod)](https://gitpod.io/#https://github.com/amnezia-vpn/amnezia-client)
 
-### [English](https://github.com/amnezia-vpn/amnezia-client/blob/dev/README.md) | Русский
+### [English](README.md) | Русский
 [AmneziaVPN](https://amnezia.org?utm_source=github&utm_campaign=amnezia_website-readme-ru) — это open source VPN-клиент, ключевая особенность которого заключается в возможности развернуть собственный VPN на вашем сервере.
 
 [![Image](https://github.com/amnezia-vpn/amnezia-client/blob/dev/metadata/img-readme/uipic4.png)](https://amnezia.org)

@@ -7702,4 +7702,79 @@ Remove the server from the app to continue.</source>
         <translation>VPN نشط</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>تم تحديث القوائم</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>تعذر تحديث القوائم. تحقق من المجلد والاتصال بالإنترنت.</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>مجلد القوائم</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>تحديث القوائم تلقائيًا</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>ساعات</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>تحديث القوائم</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>استيراد</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>تاريخ الاستيراد %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>تم استيراد القوائم</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>تعذر استيراد القائمتين. تحقق من الملفات والمجلد.</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>تحديث الآن</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>إجمالي الاستثناءات %1</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>تم التحديث في %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>عدد المسارات %1</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>بلا تغييرات</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>محدّث</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>يلزم الاستيراد</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>خطأ</translation>
+    </message>
+</context>
 </TS>

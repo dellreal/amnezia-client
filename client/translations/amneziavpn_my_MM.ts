@@ -7686,4 +7686,79 @@ Remove the server from the app to continue.</source>
         <translation>VPN ဖွင့်ထားသည်</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>စာရင်းများကို အပ်ဒိတ်လုပ်ပြီးပါပြီ</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>စာရင်းများကို အပ်ဒိတ်မလုပ်နိုင်ပါ။ ဖိုင်တွဲနှင့် အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>စာရင်းဖိုင်တွဲ</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>စာရင်းများကို အလိုအလျောက် အပ်ဒိတ်လုပ်ရန်</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>နာရီ</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>စာရင်းများ အပ်ဒိတ်လုပ်ခြင်း</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>တင်သွင်းရန်</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>တင်သွင်းချိန် %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>စာရင်းများ တင်သွင်းပြီးပါပြီ</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>စာရင်းနှစ်ခုလုံးကို တင်သွင်း၍မရပါ။ ဖိုင်များနှင့် ဖိုင်တွဲကို စစ်ဆေးပါ။</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>ယခု အပ်ဒိတ်လုပ်ရန်</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>ခြွင်းချက်စုစုပေါင်း %1 ခု</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>အပ်ဒိတ်လုပ်ချိန် %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>လမ်းကြောင်း %1 ခု</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>ပြောင်းလဲမှုမရှိပါ</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>နောက်ဆုံးအခြေအနေ</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>တင်သွင်းရန် လိုအပ်သည်</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>အမှား</translation>
+    </message>
+</context>
 </TS>

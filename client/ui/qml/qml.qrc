@@ -10,6 +10,8 @@
         <file>Components/ServerListItem.qml</file>
         <file>Components/ServerPingLabel.qml</file>
         <file>Components/ServerPingButton.qml</file>
+        <file>Components/RouteSyncSettings.qml</file>
+        <file>Pages2/PageSettingsRouteSync.qml</file>
         <file>Components/UpdateSupportDrawer.qml</file>
         <file>Components/PromoBanner.qml</file>
         <file>Components/ConnectButton.qml</file>

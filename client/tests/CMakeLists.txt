@@ -217,6 +217,10 @@ if(NOT ANDROID)
         Qt6::Test
         test_common
     )
+    if(WIN32)
+        target_link_libraries(test_ui_ip_model_and_controller PRIVATE SortFilterProxyModel)
+        target_sources(test_ui_ip_model_and_controller PRIVATE ../images/images.qrc)
+    endif()
 
     add_executable(test_ui_app_st_model_and_controller
         testUiAppSTModelAndController.cpp

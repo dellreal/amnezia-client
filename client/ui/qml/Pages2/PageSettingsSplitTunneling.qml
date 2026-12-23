@@ -22,18 +22,15 @@ PageType {
 
     property var isServerFromTelegramApi: ServersUiController.isServerFromApi(ServersUiController.defaultServerId)
     
-    property bool pageEnabled
+    readonly property var sync: Qt.platform.os === "windows" && typeof RouteSyncController !== "undefined" ? RouteSyncController : null
+    readonly property bool unsupported: ServersUiController.isDefaultServerDefaultContainerHasSplitTunneling
+    readonly property bool pageEnabled: !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress && !unsupported && !(sync && sync.busy)
 
     Component.onCompleted: {
-        if (ConnectionController.isConnected) {
-            PageController.showNotificationMessage(qsTr("Cannot change split tunneling settings during active connection"))
-            root.pageEnabled = false
-        } else if (ServersUiController.isDefaultServerDefaultContainerHasSplitTunneling) {
+        if (root.unsupported)
             PageController.showNotificationMessage(qsTr("Default server does not support split tunneling function"))
-            root.pageEnabled = false
-        } else {
-            root.pageEnabled = true
-        }
+        else if (ConnectionController.isConnected && !(root.sync && root.routeModeIndex === 1))
+            PageController.showNotificationMessage(qsTr("Cannot change split tunneling settings during active connection"))
     }
 
     Connections {
@@ -166,6 +163,72 @@ PageType {
                 text: root.routeModes[modeSelector.currentIndex].name
                 color: AmneziaStyle.color.textSecondary
             }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.bottomMargin: 16
+                spacing: 0
+                visible: root.sync !== null && root.routeModeIndex === 1
+
+                BodyTextType {
+                    objectName: "totalExclusions"
+                    Layout.fillWidth: true
+                    text: qsTranslate("RouteSyncSettings", "Total exclusions %1")
+                        .arg(Number(IpSplitTunnelingModel.count).toLocaleString(Qt.locale(), "f", 0))
+                }
+
+                BodyTextType {
+                    objectName: "lastImport"
+                    Layout.fillWidth: true
+                    readonly property string stamp: root.sync ? root.sync.options.imported : ""
+                    visible: stamp !== ""
+                    text: qsTranslate("RouteSyncSettings", "Imported %1").arg(stamp)
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    spacing: 8
+
+                    readonly property string status: root.sync ? root.sync.importStatus : ""
+                    id: importRow
+
+                    Rectangle {
+                        implicitWidth: 10
+                        implicitHeight: 10
+                        radius: 5
+                        visible: importRow.status !== ""
+                        color: importRow.status === "current" ? AmneziaStyle.color.statusSuccess
+                             : importRow.status === "pending" ? AmneziaStyle.color.statusWarning
+                             : AmneziaStyle.color.statusDestructive
+                    }
+
+                    BodyTextType {
+                        objectName: "importStatus"
+                        Layout.fillWidth: true
+                        text: {
+                            switch (importRow.status) {
+                            case "current": return qsTranslate("RouteSyncSettings", "Up to date")
+                            case "pending": return qsTranslate("RouteSyncSettings", "Import required")
+                            case "invalid": return qsTranslate("RouteSyncSettings", "Error")
+                            default: return ""
+                            }
+                        }
+                    }
+
+                    ButtonType {
+                        objectName: "importLists"
+                        text: qsTranslate("RouteSyncSettings", "Import")
+                        variant: ButtonType.Secondary
+                        size: ButtonType.Medium
+                        enabled: root.sync !== null && !root.sync.busy && !root.unsupported && !ConnectionController.isConnectionInProgress
+                        loading: root.sync !== null && root.sync.busy
+                        onClicked: root.sync.importNow()
+                    }
+                }
+            }
         }
 
         delegate: Item {
@@ -209,7 +272,8 @@ PageType {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: addSitePanel.textField.activeFocus ? 0 : PageController.imeHeight
 
-        enabled: root.pageEnabled
+        enabled: root.pageEnabled || (root.sync !== null && root.routeModeIndex === 1)
+        allowAdd: root.pageEnabled
         placeholderText: qsTr("website or IP")
         moreButtonAccessibleName: qsTr("Additional options")
 
@@ -229,6 +293,7 @@ PageType {
 
         PopupMenuItemType {
             id: addImportedSitesButton
+            enabled: root.pageEnabled
 
             text: qsTr("Add imported sites to existing ones")
 
@@ -240,6 +305,7 @@ PageType {
 
         PopupMenuItemType {
             id: replaceSitesButton
+            enabled: root.pageEnabled
 
             text: qsTr("Replace site list")
 
@@ -278,6 +344,7 @@ PageType {
 
         PopupMenuItemType {
             id: clearSitesButton
+            enabled: root.pageEnabled
 
             text: qsTr("Clear site list")
             destructive: true

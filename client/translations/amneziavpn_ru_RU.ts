@@ -7788,4 +7788,79 @@ Remove the server from the app to continue.</source>
         <translation>VPN вкл.</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>Списки обновлены</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>Не удалось обновить списки. Проверьте папку и подключение к интернету.</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>Папка со списками</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>Автообновление списков</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>Часы</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>Обновление списков</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>Импорт</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>Импортировано %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>Списки импортированы</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>Не удалось импортировать оба списка. Проверьте файлы и папку.</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>Обновить сейчас</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>Всего исключений %1</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>Обновлено %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>Маршрутов %1</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>Без изменений</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>Актуально</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>Требуется импорт</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>Ошибка</translation>
+    </message>
+</context>
 </TS>

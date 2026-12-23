@@ -273,11 +273,13 @@ if(WIN32)
     set(HEADERS ${HEADERS}
         ${CLIENT_ROOT_DIR}/core/protocols/ikev2VpnProtocolWindows.h
         ${CLIENT_ROOT_DIR}/platforms/windows/serverLatency.h
+        ${CLIENT_ROOT_DIR}/platforms/windows/routeSync.h
     )
 
     set(SOURCES ${SOURCES}
         ${CLIENT_ROOT_DIR}/core/protocols/ikev2VpnProtocolWindows.cpp
         ${CLIENT_ROOT_DIR}/platforms/windows/serverLatency.cpp
+        ${CLIENT_ROOT_DIR}/platforms/windows/routeSync.cpp
     )
 
     set(RESOURCES ${RESOURCES}

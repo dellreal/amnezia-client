@@ -9,6 +9,7 @@ Item {
     id: root
 
     property string placeholderText: ""
+    property bool allowAdd: true
     property bool moreButtonVisible: true
     property string moreButtonAccessibleName: ""
     property alias textField: searchField.textField
@@ -43,12 +44,14 @@ Item {
 
             Layout.fillWidth: true
 
-            rightButtonClickedOnEnter: true
+            rightButtonClickedOnEnter: root.allowAdd
             placeholderText: root.placeholderText
-            buttonImageSource: "qrc:/images/controls/plus.svg"
+            buttonImageSource: root.allowAdd ? "qrc:/images/controls/plus.svg" : ""
             buttonJoined: true
 
             clickedFunc: function() {
+                if (!root.allowAdd)
+                    return
                 root.addClicked(searchField.textField.text)
                 searchField.textField.text = ""
             }

@@ -95,6 +95,7 @@ namespace PageLoader
         PageSettingsLanguage,
 
         PageUpdate,
+        PageSettingsRouteSync,
     };
     Q_ENUM_NS(PageEnum)
 

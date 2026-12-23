@@ -42,6 +42,13 @@ public:
 
     const QString &remoteAddress() const;
     void addSitesRoutes(const QString &gw, amnezia::RouteMode mode);
+#ifdef Q_OS_WIN
+    void setRouteFolder(const QString &path)
+    {
+        m_routeFolder = path;
+    }
+    void importRoutes();
+#endif
 
 #ifdef Q_OS_ANDROID
     void restoreConnection();
@@ -64,6 +71,9 @@ signals:
     void vpnProtocolError(amnezia::ErrorCode error);
 
     void serviceIsNotReady();
+#ifdef Q_OS_WIN
+    void routesImported(const QByteArray &digest, bool manual);
+#endif
 
 protected slots:
     void onBytesChanged(quint64 receivedBytes, quint64 sentBytes);
@@ -71,6 +81,12 @@ protected slots:
 
 protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
+#ifdef Q_OS_WIN
+    virtual VpnProtocol *makeProtocol(DockerContainer container, const QJsonObject &data)
+    {
+        return VpnProtocol::factory(container, data);
+    }
+#endif
 
 private:
     SecureServersRepository* m_serversRepository;
@@ -79,6 +95,11 @@ private:
 #ifdef Q_OS_WIN
     DockerContainer m_activeContainer = DockerContainer::None;
     quint64 m_routeGeneration = 0;
+    QString m_routeFolder;
+    QTimer *m_routeRestart = nullptr;
+    bool m_manualRestart = false;
+    bool reloadRoutes(bool manual);
+    void cancelRouteRestart();
 #endif
     QJsonObject m_vpnConfiguration;
     QJsonObject m_routeMode;
@@ -96,6 +117,7 @@ private:
 
    Vpn::ConnectionState m_connectionState;
 
+   void startProtocol(DockerContainer container);
    void createProtocolConnections();
 
    void appendSplitTunnelingConfig();

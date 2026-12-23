@@ -128,6 +128,34 @@ QStringList SecureAppSettingsRepository::siteIpList(const QVariant &value)
     return result;
 }
 
+#ifdef Q_OS_WIN
+bool SecureAppSettingsRepository::importDirectSites(const QVariantMap &imported)
+{
+    if (imported.isEmpty())
+        return false;
+    constexpr auto mode = RouteMode::VpnAllExceptSites;
+    const auto current = vpnSites(mode);
+    const auto previous = value("Conf/ImportedDirectSites").toStringList();
+    auto merged = current;
+    for (const auto &host : previous)
+        merged.remove(host);
+    merged.insert(imported);
+    if (current != merged) {
+        setValue("Conf/PreviousDirectSites", current);
+        setVpnSites(mode, merged);
+        if (vpnSites(mode) != merged) {
+            setVpnSites(mode, current);
+            return false;
+        }
+        emit directSitesImported();
+        emit sitesChanged(mode);
+    }
+    if (previous != imported.keys())
+        setValue("Conf/ImportedDirectSites", imported.keys());
+    return true;
+}
+#endif
+
 void SecureAppSettingsRepository::setVpnSites(RouteMode mode, const QVariantMap &sites)
 {
     setValue("Conf/" + routeModeString(mode), sites);

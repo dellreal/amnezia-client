@@ -39,6 +39,9 @@ public:
     RouteMode routeMode() const;
     void setRouteMode(RouteMode mode);
     bool addVpnSite(RouteMode mode, const QString &site, const QStringList &ips = {});
+#ifdef Q_OS_WIN
+    bool importDirectSites(const QVariantMap &imported);
+#endif
     void addVpnSites(RouteMode mode, const QMap<QString, QStringList> &sites);
     void removeVpnSite(RouteMode mode, const QString &site);
     void removeAllVpnSites(RouteMode mode);
@@ -118,6 +121,9 @@ public:
 signals:
     void appLanguageChanged(QLocale locale);
     void allowedDnsServersChanged(const QStringList &servers);
+#ifdef Q_OS_WIN
+    void directSitesImported();
+#endif
     void sitesChanged(RouteMode mode);
     void appsChanged(AppsRouteMode mode);
     void routeModeChanged(RouteMode mode);

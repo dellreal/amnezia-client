@@ -7686,4 +7686,79 @@ Remove the server from the app to continue.</source>
         <translation>VPN روشن</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>فهرست‌ها به‌روز شدند</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>به‌روزرسانی فهرست‌ها انجام نشد. پوشه و اتصال اینترنت را بررسی کنید.</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>پوشه فهرست‌ها</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>به‌روزرسانی خودکار فهرست‌ها</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>ساعت</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>به‌روزرسانی فهرست‌ها</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>درون‌ریزی</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>زمان درون‌ریزی %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>فهرست‌ها درون‌ریزی شدند</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>درون‌ریزی هر دو فهرست ممکن نشد. فایل‌ها و پوشه را بررسی کنید.</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>اکنون به‌روزرسانی شود</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>مجموع استثناها %1</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>به‌روزرسانی در %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>تعداد مسیرها %1</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>بدون تغییر</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>به‌روز</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>نیاز به درون‌ریزی</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>خطا</translation>
+    </message>
+</context>
 </TS>

@@ -7689,4 +7689,79 @@ Remove the server from the app to continue.</source>
         <translation>VPN فعال</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>فہرستیں اپ ڈیٹ ہو گئیں</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>فہرستیں اپ ڈیٹ نہیں ہو سکیں۔ فولڈر اور انٹرنیٹ کنکشن چیک کریں۔</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>فہرستوں کا فولڈر</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>فہرستیں خودکار طور پر اپ ڈیٹ کریں</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>گھنٹے</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>فہرستوں کی تازہ کاری</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>درآمد کریں</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>درآمد کا وقت %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>فہرستیں درآمد ہو گئیں</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>دونوں فہرستیں درآمد نہیں ہو سکیں۔ فائلیں اور فولڈر چیک کریں۔</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>ابھی اپ ڈیٹ کریں</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>کل استثنا %1</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>آخری تازہ کاری %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>راستے %1</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>کوئی تبدیلی نہیں</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>تازہ ترین</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>درآمد ضروری ہے</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>خرابی</translation>
+    </message>
+</context>
 </TS>

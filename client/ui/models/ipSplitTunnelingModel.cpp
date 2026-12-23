@@ -38,6 +38,7 @@ void IpSplitTunnelingModel::updateModel(const QVector<QPair<QString, QStringList
     beginResetModel();
     m_sites = sites;
     endResetModel();
+    emit countChanged();
 }
 
 QHash<int, QByteArray> IpSplitTunnelingModel::roleNames() const

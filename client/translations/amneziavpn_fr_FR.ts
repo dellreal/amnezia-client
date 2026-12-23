@@ -7689,4 +7689,79 @@ Supprimez le serveur de l&apos;application pour continuer.</translation>
         <translation>VPN actif</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>Listes mises à jour</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>Échec de la mise à jour. Vérifiez le dossier et la connexion Internet.</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>Dossier des listes</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>Mise à jour automatique des listes</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>Heures</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>Mise à jour des listes</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>Importer</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>Importation le %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>Listes importées</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>Impossible d’importer les deux listes. Vérifiez les fichiers et le dossier.</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>Mettre à jour</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>Total des exclusions %1</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>Mise à jour le %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>Routes %1</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>Aucun changement</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>À jour</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>Importation requise</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>Erreur</translation>
+    </message>
+</context>
 </TS>

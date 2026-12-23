@@ -80,6 +80,18 @@ PageType {
                 Layout.leftMargin: 16
                 Layout.rightMargin: 16
 
+                visible: Qt.platform.os === "windows" && typeof RouteSyncController !== "undefined"
+                text: qsTranslate("RouteSyncSettings", "List updates")
+                icon.source: "qrc:/images/controls/refresh-cw.svg"
+                trailingIconSource: "qrc:/images/controls/chevron-right.svg"
+                onClicked: PageController.goToPage(PageEnum.PageSettingsRouteSync)
+            }
+
+            ListItemType {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
                 text: qsTr("Application")
                 icon.source: "qrc:/images/controls/app.svg"
                 trailingIconSource: "qrc:/images/controls/chevron-right.svg"

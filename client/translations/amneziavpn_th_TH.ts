@@ -7686,4 +7686,79 @@ Remove the server from the app to continue.</source>
         <translation>เปิด VPN</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>อัปเดตรายการแล้ว</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>อัปเดตรายการไม่ได้ โปรดตรวจสอบโฟลเดอร์และการเชื่อมต่ออินเทอร์เน็ต</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>โฟลเดอร์รายการ</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>อัปเดตรายการอัตโนมัติ</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>ชั่วโมง</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>อัปเดตรายการ</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>นำเข้า</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>นำเข้าเมื่อ %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>นำเข้ารายการแล้ว</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>ไม่สามารถนำเข้าทั้งสองรายการได้ โปรดตรวจสอบไฟล์และโฟลเดอร์</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>อัปเดตตอนนี้</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>ข้อยกเว้นทั้งหมด %1 รายการ</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>อัปเดตเมื่อ %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>เส้นทาง %1 รายการ</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>ไม่มีการเปลี่ยนแปลง</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>เป็นปัจจุบัน</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>ต้องนำเข้า</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>ข้อผิดพลาด</translation>
+    </message>
+</context>
 </TS>

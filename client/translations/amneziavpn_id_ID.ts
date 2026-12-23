@@ -7686,4 +7686,79 @@ Hapus server dari aplikasi untuk melanjutkan.</translation>
         <translation>VPN aktif</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>Daftar diperbarui</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>Tidak dapat memperbarui daftar. Periksa folder dan koneksi internet.</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>Folder daftar</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>Pembaruan daftar otomatis</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>Jam</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>Pembaruan daftar</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>Impor</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>Diimpor %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>Daftar diimpor</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>Kedua daftar tidak dapat diimpor. Periksa file dan folder.</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>Perbarui sekarang</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>Total pengecualian %1</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>Diperbarui %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>Rute %1</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>Tidak ada perubahan</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>Terkini</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>Perlu diimpor</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>Kesalahan</translation>
+    </message>
+</context>
 </TS>

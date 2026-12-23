@@ -13,6 +13,12 @@ IpSplitTunnelingController::IpSplitTunnelingController(SecureAppSettingsReposito
         m_currentRouteMode = RouteMode::VpnOnlyForwardSites;
     }
     fillSites();
+#ifdef Q_OS_WIN
+    connect(m_appSettingsRepository, &SecureAppSettingsRepository::directSitesImported, this, [this] {
+        if (m_currentRouteMode == RouteMode::VpnAllExceptSites)
+            fillSites();
+    });
+#endif
 }
 
 bool IpSplitTunnelingController::addSiteInternal(const QString &hostname, const QStringList &ips)
@@ -90,7 +96,27 @@ bool IpSplitTunnelingController::addSite(const QString &hostname)
 #if defined(AMNEZIA_BUILD_TESTS) && defined(Q_OS_WIN)
         if (qEnvironmentVariableIsSet("AMNEZIA_OFFLINE_TEST")) return true;
 #endif
+#ifdef Q_OS_WIN
+        const auto mode = m_currentRouteMode;
+        QHostInfo::lookupHost(normalizedHostname, this, [this, normalizedHostname, mode](const QHostInfo &info) {
+            if (!m_appSettingsRepository->vpnSites(mode).contains(normalizedHostname))
+                return;
+            QStringList ips;
+            for (const auto &address : info.addresses()) {
+                if (address.protocol() == QAbstractSocket::IPv4Protocol)
+                    ips.append(address.toString());
+            }
+            ips.removeDuplicates();
+            if (!ips.isEmpty()) {
+                if (mode == m_currentRouteMode)
+                    processSiteAfterResolve(normalizedHostname, ips);
+                else
+                    m_appSettingsRepository->addVpnSite(mode, normalizedHostname, ips);
+            }
+        });
+#else
         QHostInfo::lookupHost(normalizedHostname, this, SLOT(onHostResolved(QHostInfo)));
+#endif
         return true;
     }
     

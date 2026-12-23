@@ -7692,4 +7692,79 @@ Remove the server from the app to continue.</source>
         <translation>VPN увімк.</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>Списки оновлено</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>Не вдалося оновити списки. Перевірте папку та підключення до інтернету.</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>Папка зі списками</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>Автооновлення списків</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>Години</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>Оновлення списків</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>Імпорт</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>Імпортовано %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>Списки імпортовано</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>Не вдалося імпортувати обидва списки. Перевірте файли та папку.</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>Оновити зараз</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>Усього винятків %1</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>Оновлено %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>Маршрутів %1</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>Без змін</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>Актуально</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>Потрібен імпорт</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>Помилка</translation>
+    </message>
+</context>
 </TS>

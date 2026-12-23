@@ -1,4 +1,8 @@
 #include "coreController.h"
+#ifdef Q_OS_WIN
+    #include "platforms/windows/routeSync.h"
+    #include <QStandardPaths>
+#endif
 
 #include <QCoreApplication>
 #include <QDirIterator>
@@ -222,6 +226,25 @@ void CoreController::initControllers()
     m_pageController = new PageController(m_serversController, m_settingsController, this);
     setQmlContextProperty("PageController", m_pageController);
 
+#ifdef Q_OS_WIN
+    if (m_engine && m_vpnConnection) {
+        auto *sync = new RouteSync(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/RouteSync",
+                                   m_appSettingsRepository, this);
+        setQmlContextProperty("RouteSyncController", sync);
+        connect(sync, &RouteSync::folderChanged, m_vpnConnection.get(), &VpnConnection::setRouteFolder);
+        connect(sync, &RouteSync::importRequested, m_vpnConnection.get(), &VpnConnection::importRoutes);
+        connect(m_vpnConnection.get(), &VpnConnection::routesImported, sync, &RouteSync::imported);
+        connect(sync, &RouteSync::importCompleted, this, [this](bool ok) {
+            if (ok)
+                m_pageController->showNotificationMessage(
+                        QCoreApplication::translate("RouteSyncSettings", "Lists imported"));
+            else
+                m_pageController->showErrorMessage(QCoreApplication::translate(
+                        "RouteSyncSettings", "Could not import both lists. Check the files and folder."));
+        });
+        sync->start();
+    }
+#endif
     m_serversUiController = new ServersUiController(m_serversController, m_settingsController, m_serversModel, m_containersModel, m_defaultServerContainersModel, this);
     setQmlContextProperty("ServersUiController", m_serversUiController);
 

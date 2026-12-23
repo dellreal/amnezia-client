@@ -7686,4 +7686,79 @@ Remove the server from the app to continue.</source>
         <translation>VPN 켜짐</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>목록이 업데이트되었습니다</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>목록을 업데이트할 수 없습니다. 폴더와 인터넷 연결을 확인하세요.</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>목록 폴더</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>목록 자동 업데이트</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>시간</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>목록 업데이트</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>가져오기</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>가져온 시간 %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>목록을 가져왔습니다</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>두 목록을 가져올 수 없습니다. 파일과 폴더를 확인하세요.</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>지금 업데이트</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>전체 제외 항목 %1개</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>업데이트 시간 %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>경로 %1개</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>변경 사항 없음</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>최신 상태</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>가져오기 필요</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>오류</translation>
+    </message>
+</context>
 </TS>

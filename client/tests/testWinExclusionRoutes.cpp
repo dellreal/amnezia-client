@@ -1,5 +1,6 @@
 #include "windowsroutemonitor.h"
 #include <QtTest>
+#include "../platforms/windows/managedRoutes.h"
 #include <QLocalServer>
 #include "activationCancellation.h"
 
@@ -88,6 +89,36 @@ private slots:
         existing.clear();
         gateway = 1;
     }
+    void managedExclusions()
+    {
+        managedRoutes::Range range;
+        QVERIFY(managedRoutes::parse("192.0.2.0/24", range));
+        QCOMPARE(range.second - range.first, 255u);
+        for (const auto &invalid : { "0.0.0.0/0", "invalid", "192.0.2.7/24", "::1", "192.0.2.0/33" })
+            QVERIFY(!managedRoutes::parse(invalid, range));
+    }
+
+    void routeStatistics()
+    {
+        const QByteArray initial = R"([{"hostname":"192.0.2.1"},{"hostname":"192.0.2.2"}])";
+        const QByteArray swapped = R"([{"hostname":"192.0.2.2"},{"hostname":"192.0.2.3"}])";
+        const auto first = managedRoutes::statistics({ }, initial);
+        QCOMPARE(first.count, 2);
+        QCOMPARE(first.added, -1);
+        QCOMPARE(first.removed, -1);
+        const auto same = managedRoutes::statistics(initial, initial);
+        QCOMPARE(same.added, 0);
+        QCOMPARE(same.removed, 0);
+        const auto changed = managedRoutes::statistics(initial, swapped);
+        QCOMPARE(changed.count, 2);
+        QCOMPARE(changed.added, 1);
+        QCOMPARE(changed.removed, 1);
+        const auto reduced = managedRoutes::statistics(swapped, R"([{"hostname":"192.0.2.3"}])");
+        QCOMPARE(reduced.added, 0);
+        QCOMPARE(reduced.removed, 1);
+        QCOMPARE(managedRoutes::statistics("invalid", initial).added, -1);
+    }
+
     void mixed()
     {
         WindowsRouteMonitor monitor(99, nullptr);

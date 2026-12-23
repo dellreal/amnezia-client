@@ -7686,4 +7686,79 @@ Remove the server from the app to continue.</source>
         <translation>VPN 已开启</translation>
     </message>
 </context>
+<context>
+    <name>RouteSyncSettings</name>
+    <message>
+        <source>Lists updated</source>
+        <translation>列表已更新</translation>
+    </message>
+    <message>
+        <source>Could not update lists. Check the folder and internet connection.</source>
+        <translation>无法更新列表。请检查文件夹和网络连接。</translation>
+    </message>
+    <message>
+        <source>List folder</source>
+        <translation>列表文件夹</translation>
+    </message>
+    <message>
+        <source>Automatic list updates</source>
+        <translation>自动更新列表</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>小时</translation>
+    </message>
+    <message>
+        <source>List updates</source>
+        <translation>列表更新</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>导入</translation>
+    </message>
+    <message>
+        <source>Imported %1</source>
+        <translation>导入时间 %1</translation>
+    </message>
+    <message>
+        <source>Lists imported</source>
+        <translation>列表已导入</translation>
+    </message>
+    <message>
+        <source>Could not import both lists. Check the files and folder.</source>
+        <translation>无法导入两个列表。请检查文件和文件夹。</translation>
+    </message>
+    <message>
+        <source>Update now</source>
+        <translation>立即更新</translation>
+    </message>
+    <message>
+        <source>Total exclusions %1</source>
+        <translation>排除项共 %1 条</translation>
+    </message>
+    <message>
+        <source>Updated %1</source>
+        <translation>更新时间 %1</translation>
+    </message>
+    <message>
+        <source>Routes %1</source>
+        <translation>路由共 %1 条</translation>
+    </message>
+    <message>
+        <source>No changes</source>
+        <translation>无变化</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>已是最新</translation>
+    </message>
+    <message>
+        <source>Import required</source>
+        <translation>需要导入</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>错误</translation>
+    </message>
+</context>
 </TS>

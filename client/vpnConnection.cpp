@@ -1,5 +1,6 @@
 #ifdef _WIN32
     #include "core/utils/windowsConnectionTiming.h"
+    #include "platforms/windows/routeSync.h"
 #endif
 
 #include "vpnConnection.h"
@@ -367,6 +368,7 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
              << m_appSettingsRepository->routeMode();
 
 #ifdef Q_OS_WIN
+    cancelRouteRestart();
     recordConnectionStage("resolve start");
 #endif
     m_remoteAddress = NetworkUtilities::getIPAddress(vpnConfiguration.value(configKey::hostName).toString());
@@ -390,12 +392,21 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
 #endif
 
 #ifdef Q_OS_WIN
+    reloadRoutes(false);
     recordConnectionStage("split start");
 #endif
     appendSplitTunnelingConfig();
+    startProtocol(container);
+}
 
+void VpnConnection::startProtocol(DockerContainer container)
+{
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS) && !defined(MACOS_NE)
+    #ifdef Q_OS_WIN
+    m_vpnProtocol.reset(makeProtocol(container, m_vpnConfiguration));
+    #else
     m_vpnProtocol.reset(VpnProtocol::factory(container, m_vpnConfiguration));
+    #endif
     if (!m_vpnProtocol) {
         setConnectionState(Vpn::ConnectionState::Error);
         return;
@@ -429,8 +440,10 @@ void VpnConnection::createProtocolConnections()
 
 #ifdef AMNEZIA_DESKTOP
     IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> rep) {
-        connect(rep.data(), &IpcInterfaceReplica::networkChanged, this, &VpnConnection::reconnectToVpn, Qt::QueuedConnection);
-        connect(rep.data(), &IpcInterfaceReplica::wakeup, this, &VpnConnection::reconnectToVpn, Qt::QueuedConnection);
+        connect(rep.data(), &IpcInterfaceReplica::networkChanged, this, &VpnConnection::reconnectToVpn,
+                Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
+        connect(rep.data(), &IpcInterfaceReplica::wakeup, this, &VpnConnection::reconnectToVpn,
+                Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
     });
 #endif
 }
@@ -601,6 +614,72 @@ QString VpnConnection::bytesPerSecToText(quint64 bytes)
     return QString("%1 %2").arg(QString::number(mbps, 'f', 2)).arg(tr("Mbps")); // Mbit/s
 }
 
+#ifdef Q_OS_WIN
+void VpnConnection::importRoutes()
+{
+    if (!reloadRoutes(true))
+        emit routesImported({ }, true);
+}
+
+bool VpnConnection::reloadRoutes(bool manual)
+{
+    if (!m_appSettingsRepository || m_routeFolder.isEmpty() || m_routeRestart
+        || m_appSettingsRepository->routeMode() != RouteMode::VpnAllExceptSites
+        || (!manual && !m_appSettingsRepository->isSitesSplitTunnelingEnabled()))
+        return false;
+    if (manual && m_connectionState != Vpn::Connected && m_connectionState != Vpn::Disconnected
+        && m_connectionState != Vpn::Error)
+        return false;
+    const auto lists = RouteSync::readLists(m_routeFolder);
+    if (lists.digest.isEmpty()) {
+        if (!manual)
+            emit routesImported({ }, false);
+        return false;
+    }
+    const auto apply = [this, lists, manual] {
+        const bool success = m_appSettingsRepository->importDirectSites(lists.sites);
+        emit routesImported(success ? lists.digest : QByteArray(), manual);
+    };
+    if (m_connectionState != Vpn::Connected) {
+        apply();
+        return true;
+    }
+    if (!m_vpnProtocol)
+        return false;
+    m_routeRestart = new QTimer(this);
+    m_routeRestart->setSingleShot(true);
+    connect(m_routeRestart, &QTimer::timeout, this, [this, apply] {
+        const bool stopped = m_vpnProtocol && m_vpnProtocol->isDisconnected();
+        if (!stopped) {
+            cancelRouteRestart();
+            setConnectionState(Vpn::Error);
+            return;
+        }
+        m_routeRestart->deleteLater();
+        m_routeRestart = nullptr;
+        m_vpnProtocol.reset();
+        apply();
+        appendSplitTunnelingConfig();
+        startProtocol(m_activeContainer);
+    });
+    m_manualRestart = manual;
+    m_routeRestart->start(20000);
+    setConnectionState(Vpn::Reconnecting);
+    m_vpnProtocol->stop();
+    return true;
+}
+
+void VpnConnection::cancelRouteRestart()
+{
+    if (!m_routeRestart)
+        return;
+    m_routeRestart->stop();
+    m_routeRestart->deleteLater();
+    m_routeRestart = nullptr;
+    emit routesImported({ }, m_manualRestart);
+}
+#endif
+
 void VpnConnection::reconnectToVpn() {
     if (m_vpnProtocol.isNull())
         return;
@@ -611,6 +690,10 @@ void VpnConnection::reconnectToVpn() {
         return;
     }
 
+#ifdef Q_OS_WIN
+    if (reloadRoutes(false))
+        return;
+#endif
     qDebug() << "Reconnect triggered. Reconnecting to the server";
 
     setConnectionState(Vpn::ConnectionState::Reconnecting);
@@ -624,6 +707,9 @@ void VpnConnection::reconnectToVpn() {
 
 void VpnConnection::disconnectFromVpn()
 {
+#ifdef Q_OS_WIN
+    cancelRouteRestart();
+#endif
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     // iOS/macOS NE use IosController directly; m_vpnProtocol is not set there.
     IosController::Instance()->disconnectVpn();
@@ -659,6 +745,19 @@ void VpnConnection::disconnectFromVpn()
 }
 
 void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
+#ifdef Q_OS_WIN
+    if (m_routeRestart) {
+        if (state == Vpn::Disconnecting)
+            return;
+        if (state == Vpn::Disconnected) {
+            onConnectionStateChanged(state);
+            m_routeRestart->start(0);
+            return;
+        }
+        if (state == Vpn::Error)
+            cancelRouteRestart();
+    }
+#endif
     onConnectionStateChanged(state);
 
     if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)
