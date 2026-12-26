@@ -1,5 +1,7 @@
 # AmneziaVPN by dellreal
 
+🇷🇺 [Русский](README_RU.md) | 🇬🇧 [English](README.md)
+
 [![База AmneziaVPN 5.1.1.11](https://img.shields.io/badge/AmneziaVPN-5.1.1.11-blue)](https://github.com/amnezia-vpn/amnezia-client)
 [![dellreal Revision 2](https://img.shields.io/badge/dellreal-Revision%202-orange)](https://github.com/dellreal/amnezia-client/releases)
 [![Загрузки файлов](https://img.shields.io/github/downloads/dellreal/amnezia-client/total?label=Загрузки%20файлов)](https://github.com/dellreal/amnezia-client/releases)
@@ -8,7 +10,7 @@
 
 Форк [AmneziaVPN](https://github.com/amnezia-vpn/amnezia-client) для **Windows x64** с автоматическим обновлением списков исключений и внутренней маршрутизацией AmneziaWG.
 
-**[Скачать Portable или установщик](https://github.com/dellreal/amnezia-client/releases/latest)** · [Настройка и сборка](deploy/WINDOWS_DELLREAL.md) · [English](README.md)
+**[Скачать Portable или установщик](https://github.com/dellreal/amnezia-client/releases/latest)** · [Настройка и сборка](deploy/WINDOWS_DELLREAL.md)
 
 **Важно.** Установщик заменит оригинальный клиент AmneziaVPN, если он уже установлен.
 
