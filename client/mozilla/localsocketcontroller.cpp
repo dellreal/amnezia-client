@@ -409,6 +409,13 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
   }
   QString type = typeValue.toString();
 
+#ifdef Q_OS_WIN
+  if (type == "awgStartup") {
+    qInfo() << "AWG startup" << obj.value("stage").toString().left(32)
+            << "code" << obj.value("code").toInteger() << "detail" << obj.value("detail").toInteger();
+    return;
+  }
+#endif
   logger.debug() << "Parse command:" << type;
 
   if (m_daemonState == eInitializing && type == "status") {

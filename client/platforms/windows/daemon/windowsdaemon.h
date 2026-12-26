@@ -36,6 +36,7 @@ class WindowsDaemon final : public Daemon {
   DnsUtils* dnsutils() override { return m_dnsutils; }
 
  private:
+  bool applyAppSplit(const QStringList& apps, int vpnAdapterIndex);
   void monitorBackendFailure();
 
  private:

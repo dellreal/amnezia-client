@@ -8,6 +8,9 @@
 
 #include "daemonlocalserverconnection.h"
 #ifdef Q_OS_WIN
+#  include "platforms/windows/daemon/portableStartup.h"
+#endif
+#ifdef Q_OS_WIN
 #  include "activationCancellation.h"
 #  include <QScopeGuard>
 #endif
@@ -138,7 +141,19 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
     });
     auto reset = qScopeGuard([daemon] { daemon->setActivationCancellation({}); });
 #endif
+#ifdef Q_OS_WIN
+    auto previous = std::move(portable::startupSink);
+    auto restore = qScopeGuard([&] { portable::startupSink = std::move(previous); });
+    portable::startupSink = [this](const char *stage, DWORD code, DWORD detail) {
+      write(QJsonObject{{"type", "awgStartup"}, {"stage", QString::fromLatin1(stage)},
+                        {"code", qint64(code)}, {"detail", qint64(detail)}});
+      m_socket->flush();
+    };
+#endif
     if (!Daemon::instance()->activate(config)) {
+#ifdef Q_OS_WIN
+      portable::startupStage("activation-failed");
+#endif
       logger.error() << "Failed to activate the interface";
       emit disconnected();
     }

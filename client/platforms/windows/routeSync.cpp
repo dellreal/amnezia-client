@@ -26,6 +26,17 @@ namespace
     const QString personal = "amnezia_my.json";
     const QString shared = "amnezia.json";
 
+    QString defaultFolder()
+    {
+        const auto root = qEnvironmentVariable("APPDATA");
+        return QDir::isAbsolutePath(root) ? QDir(root).filePath("AmneziaVPN.ORG/AmneziaVPN/lists") : QString();
+    }
+
+    bool ensureFolder(const QDir &dir)
+    {
+        return dir.exists() || (dir.path() == defaultFolder() && dir.mkpath("."));
+    }
+
     QByteArray readFile(const QString &path)
     {
         QFile file(path);
@@ -148,7 +159,7 @@ namespace
 
     managedRoutes::Statistics generate(const QDir &dir, const QDir &cache, bool lib, bool wizard, bool compare)
     {
-        if (!dir.exists() || (!lib && !wizard) || !QDir().mkpath(cache.absolutePath()))
+        if (!ensureFolder(dir) || (!lib && !wizard) || !QDir().mkpath(cache.absolutePath()))
             return { };
         QLockFile lock(cache.filePath("sync.lock"));
         if (!lock.tryLock(2000))
@@ -186,8 +197,71 @@ RouteSync::Lists RouteSync::readLists(const QString &folder)
     if (folder.isEmpty())
         return { };
     QDir dir(folder);
-    const auto github = readFile(dir.filePath(shared));
-    const auto mine = readFile(dir.filePath(personal));
+    const auto path = dir.filePath(personal);
+    return parseLists(readFile(dir.filePath(shared)), QFileInfo::exists(path) ? readFile(path) : QByteArray("[]"));
+}
+
+bool RouteSync::awaitingFirstDownload(const QString &folder)
+{
+    return folder == defaultFolder() && !QFileInfo::exists(QDir(folder).filePath(shared));
+}
+
+RouteSync::Lists RouteSync::prepareImport(const QString &folder, const QVariantMap &manual)
+{
+    const QDir dir(folder);
+    const auto path = dir.filePath(personal);
+    if (folder.isEmpty() || !QFileInfo::exists(dir.filePath(shared)) || QFileInfo(path).isSymLink())
+        return {};
+    if (manual.isEmpty() && QFileInfo::exists(path))
+        return readLists(folder);
+
+    QLockFile lock(path + ".lock");
+    if (!lock.tryLock())
+        return {};
+    const bool exists = QFileInfo::exists(path);
+    const auto original = exists ? readFile(path) : QByteArray("[]");
+    const auto document = QJsonDocument::fromJson(original);
+    if (!document.isArray())
+        return {};
+    auto rows = document.array();
+    QHash<QString, qsizetype> positions;
+    for (qsizetype i = 0; i < rows.size(); ++i)
+        positions.insert(rows.at(i).toObject()["hostname"].toString().toLower(), i);
+
+    for (auto it = manual.cbegin(); it != manual.cend(); ++it) {
+        const auto host = it.key().toLower();
+        const auto index = positions.value(host, -1);
+        auto row = index < 0 ? QJsonObject { { "hostname", host } } : rows.at(index).toObject();
+        if (row.contains("ips") && !row["ips"].isArray())
+            return {};
+        auto ips = row.value("ips").toArray();
+        const auto addresses = SecureAppSettingsRepository::siteIpList(it.value());
+        for (const auto &ip : addresses)
+            if (ip != row.value("ip").toString() && !ips.contains(ip))
+                ips.append(ip);
+        if (!ips.isEmpty())
+            row.insert("ips", ips);
+        if (index < 0) {
+            positions.insert(host, rows.size());
+            rows.append(row);
+        } else {
+            rows.replace(index, row);
+        }
+    }
+    const bool dirty = !exists || rows != document.array();
+    const auto bytes = dirty ? QJsonDocument(rows).toJson(QJsonDocument::Indented) : original;
+    if (bytes.size() > fileLimit)
+        return {};
+    const auto lists = parseLists(readFile(dir.filePath(shared)), bytes);
+    if (lists.digest.isEmpty() || !dirty)
+        return lists;
+    if (exists != QFileInfo::exists(path) || (exists && readFile(path) != original) || !saveFile(path, bytes))
+        return {};
+    return lists;
+}
+
+RouteSync::Lists RouteSync::parseLists(const QByteArray &github, const QByteArray &mine)
+{
     const auto rows = QJsonDocument::fromJson(github).array();
     const auto local = QJsonDocument::fromJson(mine);
     if (rows.isEmpty() || rows.size() > 50000 || !local.isArray() || local.array().size() > 50000)
@@ -254,7 +328,8 @@ RouteSync::RouteSync(const QString &stateDir, SecureAppSettingsRepository *repos
 
 QVariantMap RouteSync::options() const
 {
-    const auto path = m_settings.value("folder").toString();
+    const auto saved = m_settings.value("folder").toString();
+    const auto path = saved.isEmpty() ? defaultFolder() : saved;
     const int hours = m_settings.value("interval", 1).toInt() * (m_settings.value("days").toBool() ? 24 : 1);
     return { { "enabled", m_settings.value("enabled", false).toBool() },
              { "folder", QUrl::fromLocalFile(path) },
@@ -272,8 +347,9 @@ QVariantMap RouteSync::options() const
 void RouteSync::checkFiles()
 {
     const auto revision = ++m_revision;
-    const auto path = m_settings.value("folder").toString();
-    if (path.isEmpty()) {
+    const auto path = options()["folder"].toUrl().toLocalFile();
+    if (path.isEmpty() || (awaitingFirstDownload(path)
+                           && !m_settings.contains("last") && !m_settings.contains("digest"))) {
         m_importStatus.clear();
         emit changed();
         return;
@@ -307,7 +383,7 @@ void RouteSync::checkFiles()
         const auto lists = readLists(path);
         if (lists.digest.isEmpty())
             return { "invalid", { } };
-        if (saved != lists.digest && saved != lists.legacyDigest)
+        if (active.size() != lists.sites.size() || (saved != lists.digest && saved != lists.legacyDigest))
             return { "pending", { } };
         for (auto it = lists.sites.cbegin(); it != lists.sites.cend(); ++it) {
             const auto current = active.constFind(it.key());
@@ -325,7 +401,7 @@ void RouteSync::checkFiles()
 
 void RouteSync::start()
 {
-    emit folderChanged(m_settings.value("folder").toString());
+    emit folderChanged(options()["folder"].toUrl().toLocalFile());
     checkFiles();
     if (options()["enabled"].toBool()) {
         m_timer.setInterval(std::chrono::milliseconds(1500));
@@ -338,7 +414,7 @@ void RouteSync::configure(bool enabled, const QUrl &folder, int interval, bool l
     if (busy())
         return;
     const QString path = QDir::fromNativeSeparators(folder.toLocalFile());
-    if ((enabled && (!folder.isLocalFile() || path.isEmpty() || !QDir(path).exists())) || (!lib && !wizard)
+    if ((enabled && (!folder.isLocalFile() || path.isEmpty() || !ensureFolder(QDir(path)))) || (!lib && !wizard)
         || interval < 1 || interval > 2500000) {
         emit completed(false);
         emit changed();

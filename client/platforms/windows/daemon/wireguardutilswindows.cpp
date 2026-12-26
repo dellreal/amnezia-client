@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "wireguardutilswindows.h"
+#include "portableStartup.h"
 
 #include <WS2tcpip.h>
 #include <iphlpapi.h>
@@ -17,11 +18,9 @@
 #include "leakdetector.h"
 #include "logger.h"
 #include "windowsfirewall.h"
-#ifdef AMNEZIA_PORTABLE
 #include "portableDnsGuard.h"
 #include "portableDnsPolicy.h"
 #include "dnsutilswindows.h"
-#endif
 
 #pragma comment(lib, "iphlpapi.lib")
 
@@ -126,14 +125,19 @@ bool WireguardUtilsWindows::addInterface(const InterfaceConfig& config) {
   NET_LUID luid;
   QString ifAlias = interfaceName();
   DWORD result = ConvertInterfaceAliasToLuid((wchar_t*)ifAlias.utf16(), &luid);
-  if (result != 0) {
-    logger.error() << "Failed to lookup LUID:" << result;
+  for (int retry = 0; result != NO_ERROR && retry < 20 && m_tunnel.isRunning(); ++retry) {
+    Sleep(100);
+    result = ConvertInterfaceAliasToLuid((wchar_t*)ifAlias.utf16(), &luid);
+  }
+  if (result != NO_ERROR) {
+    portable::startupStage("adapter-failed", result);
+    m_tunnel.stop();
     return false;
   }
+  portable::startupStage("adapter-ready");
   m_ownedRoutes.clear();
   m_luid = luid.Value;
   m_routeMonitor = new WindowsRouteMonitor(luid.Value, this);
-#ifdef AMNEZIA_PORTABLE
   const bool fullIPv4 = std::any_of(config.m_allowedIPAddressRanges.cbegin(),
                                     config.m_allowedIPAddressRanges.cend(), [](const IPAddress& prefix) {
     return prefix.type() == QAbstractSocket::IPv4Protocol && prefix.prefixLength() == 0;
@@ -170,7 +174,6 @@ bool WireguardUtilsWindows::addInterface(const InterfaceConfig& config) {
         return m_tunnel.uapiCommand(request) == "errno=0";
       });
   }
-#endif
 
   if (config.m_killSwitchEnabled) {
     // Enable the windows firewall
@@ -191,14 +194,11 @@ bool WireguardUtilsWindows::deleteInterface() {
 
   m_firewall->disableKillSwitch();
   m_tunnel.stop();
-#ifdef AMNEZIA_PORTABLE
   m_dnsGuard.reset();
   m_checkDns = false;
-#endif
   return true;
 }
 
-#ifdef AMNEZIA_PORTABLE
 void WireguardUtilsWindows::checkTunnelDns(DnsUtilsWindows* dns) {
   if (!m_checkDns || !m_routeMonitor) return;
   // The monitor owns the probe, so disconnect cancels outstanding timers and sockets.
@@ -211,7 +211,6 @@ void WireguardUtilsWindows::checkTunnelDns(DnsUtilsWindows* dns) {
       logger.error() << "DNS update failed, retaining backup";
   });
 }
-#endif
 
 bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
   QByteArray publicKey =
@@ -258,13 +257,9 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
 
   if (config.m_killSwitchEnabled) {
     // Enable the windows firewall for this peer.
-#ifdef AMNEZIA_PORTABLE
     auto peer = config;
     if (m_checkDns) peer.m_allowedDnsServers.append(QStringLiteral("8.8.8.8"));
     if (!m_firewall->enablePeerTraffic(peer)) return false;
-#else
-    m_firewall->enablePeerTraffic(config);
-#endif
   }
   if (m_tunnel.uapiCommand(message) != "errno=0") {
     logger.error() << "Peer configuration failed";

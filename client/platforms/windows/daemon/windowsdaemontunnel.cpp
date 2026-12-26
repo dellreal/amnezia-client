@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "windowsdaemontunnel.h"
+#include "portableTunnelConfig.h"
 
 #include <Windows.h>
 
@@ -38,13 +39,13 @@ int WindowsDaemonTunnel::run(QStringList& tokens) {
   QCoreApplication::setApplicationVersion(Constants::versionString());
 
   if (tokens.length() != 2) {
-    logger.error() << "Expected 1 parameter only: the config file.";
+    logger.error() << "Expected one configuration identifier.";
     return 1;
   }
-  QString maybeConfig = tokens.at(1);
+  const auto maybeConfig = portable::TunnelConfig::receive(tokens.at(1));
 
   if (!maybeConfig.startsWith("[Interface]")) {
-    logger.error() << "parameter Does not seem to be a config";
+    logger.error() << "Failed to receive protected tunnel configuration";
     return 1;
   }
   // This process will be used by the wireguard tunnel. No need to call

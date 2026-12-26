@@ -38,6 +38,8 @@ public:
     Q_INVOKABLE void updateNow();
     Q_INVOKABLE void importNow();
     void start();
+    static bool awaitingFirstDownload(const QString &folder);
+    static Lists prepareImport(const QString &folder, const QVariantMap &manual);
     static Lists readLists(const QString &folder);
     void imported(const QByteArray &digest, bool manual);
 
@@ -49,6 +51,7 @@ signals:
     void importCompleted(bool success);
 
 private:
+    static Lists parseLists(const QByteArray &github, const QByteArray &mine);
     void refresh(bool manual);
     void schedule();
     void checkFiles();

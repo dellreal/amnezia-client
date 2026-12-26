@@ -30,10 +30,8 @@ class WireguardUtilsWindows final : public WireguardUtils {
                                                        QObject* parent);
   ~WireguardUtilsWindows();
 
-#ifdef AMNEZIA_PORTABLE
   void checkTunnelDns(DnsUtilsWindows* dns);
   bool checkingDns() const override { return m_checkDns; }
-#endif
   bool interfaceExists() override { return m_tunnel.isRunning(); }
   QString interfaceName() override {
     return WireguardUtilsWindows::s_interfaceName();
@@ -70,10 +68,8 @@ class WireguardUtilsWindows final : public WireguardUtils {
   WireguardUtilsWindows(QObject* parent, WindowsFirewall* fw);
   void buildMibForwardRow(const IPAddress& prefix, void* row);
 
-#ifdef AMNEZIA_PORTABLE
   std::unique_ptr<PortableDnsGuard> m_dnsGuard;
   bool m_checkDns = false;
-#endif
   QSet<IPAddress> m_ownedRoutes;
   quint64 m_luid = 0;
   WindowsTunnelService m_tunnel;

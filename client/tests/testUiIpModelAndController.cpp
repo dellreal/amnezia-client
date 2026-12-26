@@ -73,6 +73,19 @@ private slots:
     }
 
 #ifdef Q_OS_WIN
+    void defaultListFolder()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        auto *repo = m_coreController->m_appSettingsRepository;
+        RouteSync sync(temp.path(), repo);
+        const auto expected = QDir(qEnvironmentVariable("APPDATA")).filePath("AmneziaVPN.ORG/AmneziaVPN/lists");
+        QCOMPARE(sync.options()["folder"].toUrl().toLocalFile(), expected);
+        sync.configure(false, QUrl::fromLocalFile(temp.path()), 1, true, true);
+        RouteSync reopened(temp.path(), repo);
+        QCOMPARE(reopened.options()["folder"].toUrl().toLocalFile(), temp.path());
+    }
+
     void routeSyncSettings()
     {
         QTemporaryDir temp;
@@ -216,9 +229,25 @@ private slots:
         const auto personal = folder + "/amnezia_my.json";
         const auto shared = folder + "/amnezia.json";
         save(shared, R"([{"hostname":"203.0.113.0/24","ip":""}])");
+        QVERIFY(!RouteSync::readLists(folder).digest.isEmpty());
+        QVERIFY(!QFileInfo::exists(personal));
         sync.importNow();
-        QVERIFY(!imports.last().first().toBool());
-        QCOMPARE(controller->getCurrentSites().size(), 1);
+        QVERIFY(imports.last().first().toBool());
+        QCOMPARE(controller->getCurrentSites().size(), 2);
+        const auto first = read(personal);
+        const auto saved = QJsonDocument::fromJson(first).array();
+        QCOMPARE(saved.size(), 1);
+        QCOMPARE(saved.first().toObject()["hostname"].toString(), QString("198.51.100.34"));
+        sync.importNow();
+        QCOMPARE(read(personal), first);
+        QTRY_COMPARE(sync.importStatus(), QString("current"));
+        QVERIFY(repo->addVpnSite(RouteMode::VpnAllExceptSites, "manual.test", {"192.0.2.8", "192.0.2.9"}));
+        QTRY_COMPARE(sync.importStatus(), QString("pending"));
+        sync.importNow();
+        QVERIFY(imports.last().first().toBool());
+        const auto updated = QJsonDocument::fromJson(read(personal)).array();
+        QCOMPARE(updated.size(), 2);
+        QCOMPARE(updated.last().toObject()["ips"].toArray().size(), 2);
         auto rows =
                 QJsonDocument::fromJson(
                         R"([{"hostname":"192.0.2.1","ip":""},{"hostname":"example.invalid","ip":"192.0.2.2","ips":["192.0.2.2","192.0.2.3"]}])")
@@ -230,6 +259,7 @@ private slots:
             for (const auto &row : extra)
                 rows.append(row);
         }
+        rows.append(saved.first());
         const auto mine = QJsonDocument(rows).toJson();
         save(personal, mine);
         QTRY_COMPARE(sync.importStatus(), QString("pending"));
@@ -245,12 +275,14 @@ private slots:
         save(personal, mine);
         auto current = repo->vpnSites(RouteMode::VpnAllExceptSites);
         QVERIFY(current.contains("198.51.100.34"));
+        QVERIFY(!current.contains("manual.test"));
         QVERIFY(current.contains("203.0.113.0/24"));
         QCOMPARE(current.value("example.invalid").toStringList().size(), 2);
         QCOMPARE(m_coreController->m_ipSplitTunnelingModel->rowCount(), current.size());
         save(personal, "invalid");
         QTRY_COMPARE(sync.importStatus(), QString("invalid"));
         sync.importNow();
+        QCOMPARE(read(personal), QByteArray("invalid"));
         QCOMPARE(sync.options()["imported"].toString(), stamp);
         QVERIFY(!imports.last().first().toBool());
         QVERIFY(repo->vpnSites(RouteMode::VpnAllExceptSites) == current);
@@ -367,13 +399,17 @@ private slots:
             QCOMPARE(file.write(data), data.size());
         };
         save("amnezia.json", R"([{"hostname":"192.0.2.1"}])");
-        save("amnezia_my.json", "[]");
+
         auto *repo = m_coreController->m_appSettingsRepository;
         repo->setRouteMode(RouteMode::VpnAllExceptSites);
         repo->setSitesSplitTunnelingEnabled(true);
         Connection vpn(m_coreController->m_serversRepository, repo);
         vpn.setRouteFolder(dir.path());
         vpn.connectToVpn("test", DockerContainer::Awg, {{"hostName", "127.0.0.1"}});
+        QFile personal(dir.filePath("amnezia_my.json"));
+        QVERIFY(personal.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(personal.readAll()), QJsonDocument(QJsonArray()));
+        personal.close();
         QSignalSpy imported(&vpn, &VpnConnection::routesImported);
         vpn.reconnectToVpn();
         vpn.reconnectToVpn();

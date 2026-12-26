@@ -8,7 +8,7 @@ $expected = 'd941861e3c0fada70b6b66b08aad4c77098d612aa11dd41b8ad70dd8afa6c61b'
 if ((Get-FileHash -LiteralPath $archive).Hash -ne $expected) { throw 'Unexpected AWG source archive' }
 $work = Join-Path $lab ([guid]::NewGuid().ToString('N'))
 $source = Join-Path $work "amneziawg-windows-$version"
-$original = [Environment]::GetEnvironmentVariables('Process')
+$original = [System.Collections.Hashtable]::new([Environment]::GetEnvironmentVariables('Process'), [StringComparer]::OrdinalIgnoreCase)
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     foreach ($key in $gatewayFields) { [Environment]::SetEnvironmentVariable($key, $null, 'Process') }
@@ -62,7 +62,7 @@ router, err := newServiceRouter(nativeTun, config.Interface.DNS)
         $module, $path = $line.Split('|')
         if ($path -and (Test-Path -LiteralPath "$path/LICENSE")) {
             $name = $module.Replace('/', '-')
-            Copy-Item -LiteralPath "$path/LICENSE" -Destination "$licenses/$name.txt"
+            Copy-Item -LiteralPath "$path/LICENSE" -Destination "$licenses/$name.txt" -Force
         }
     }
     Copy-Item -LiteralPath "$work/tunnel.dll" -Destination "$Destination/tunnel.dll" -Force

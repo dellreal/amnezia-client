@@ -220,8 +220,6 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
 ErrorCode ConnectionController::openConnection(const QString &serverId)
 {
 #ifdef AMNEZIA_PORTABLE
-    if (m_appSettingsRepository->isAppsSplitTunnelingEnabled())
-        return ErrorCode::NotSupportedOnThisPlatform;
     if (!isServiceReady())
         return ErrorCode::AmneziaServiceNotRunning;
 

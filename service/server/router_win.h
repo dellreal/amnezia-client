@@ -48,7 +48,6 @@ public:
     quint64 tunLuid(const QString &dev) const;
     int bindTun(const QString &dev, const QString &subnet, quint64 id);
     void releaseTun(const QString &dev);
-    void suspendWcmSvc(bool suspend);
     bool updateResolvers(const QString& ifname, const QList<QHostAddress>& resolvers);
     bool restoreResolvers();
 
@@ -57,12 +56,6 @@ private:
 
     RouterWin(RouterWin const &) = delete;
     RouterWin& operator= (RouterWin const&) = delete;
-
-    DWORD GetServicePid(LPCWSTR serviceName);
-    BOOL ListProcessThreads(DWORD dwOwnerPID);
-    BOOL EnableDebugPrivilege();
-    BOOL InitNtFunctions();
-    BOOL SuspendProcess(BOOL fSuspend, DWORD dwProcessId);
 
     QNetworkInterface findLoopbackIface();
 
@@ -75,7 +68,6 @@ private:
     int m_ipv6Loopback = 0;
     QList<MIB_IPFORWARDROW> m_tunRoutes;
     QMultiMap<QString, MIB_IPFORWARDROW> m_ipForwardRows;
-    bool m_suspended = false;
     DnsUtilsWindows *m_dnsUtil; 
 };
 

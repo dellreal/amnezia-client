@@ -33,7 +33,7 @@ class WireguardUtils : public QObject {
   explicit WireguardUtils(QObject* parent) : QObject(parent){};
   virtual ~WireguardUtils() = default;
 
-#if defined(Q_OS_WIN) && defined(AMNEZIA_PORTABLE)
+#ifdef Q_OS_WIN
   virtual bool checkingDns() const { return false; }
 #endif
   virtual bool interfaceExists() = 0;

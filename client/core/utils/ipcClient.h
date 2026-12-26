@@ -16,6 +16,13 @@ public:
     static IpcClient& Instance();
 
     static QSharedPointer<IpcInterfaceReplica> Interface();
+#ifdef Q_OS_WIN
+    static QSharedPointer<IpcInterfaceReplica> readyInterface()
+    {
+        auto iface = Instance().m_interface;
+        return iface && iface->isReplicaValid() ? iface : nullptr;
+    }
+#endif
     static QSharedPointer<IpcProcessInterfaceReplica> CreatePrivilegedProcess();
 
     template <typename Func>

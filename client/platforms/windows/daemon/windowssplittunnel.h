@@ -70,10 +70,8 @@ class WindowsSplitTunnel final {
   };
 
  private:
-  // Installes the Kernel Driver as Driver Service
-  static SC_HANDLE installDriver();
-  static bool uninstallDriver();
-  static bool isInstalled();
+  static void releaseService(SC_HANDLE service);
+  SC_HANDLE m_ownedService = nullptr;
   static bool initDriver(HANDLE driverIO);
   static DRIVER_STATE getState(HANDLE driverIO);
   static bool resetDriver(HANDLE driverIO);

@@ -349,7 +349,14 @@ endif()
 # install non-linked dependencies
 if(WIN32)
     find_package(awg-windows REQUIRED)
-    list(APPEND CONAN_EXECS $<TARGET_FILE:amnezia::awg-windows>)
+    if(AMNEZIA_ROUTER_DIR)
+        install(FILES "${AMNEZIA_ROUTER_DIR}/tunnel.dll" "${AMNEZIA_ROUTER_DIR}/internal-router.enabled"
+            "${AMNEZIA_ROUTER_DIR}/secure-dns.enabled" DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT AmneziaVPN)
+        install(DIRECTORY "${AMNEZIA_ROUTER_DIR}/licenses/" DESTINATION "${CMAKE_INSTALL_BINDIR}/licenses"
+            COMPONENT AmneziaVPN FILES_MATCHING PATTERN "*.txt")
+    else()
+        list(APPEND CONAN_EXECS $<TARGET_FILE:amnezia::awg-windows>)
+    endif()
 
     find_package(wintun REQUIRED)
     list(APPEND CONAN_BINS $<TARGET_FILE:zx2c4::wintun>)
@@ -456,7 +463,7 @@ elseif(APPLE)
 endif()
 
 # install drivers
-if (WIN32 AND NOT AMNEZIA_PORTABLE)
+if (WIN32)
     find_package(tap-windows6 REQUIRED)
     add_custom_command(TARGET ${PROJECT} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory

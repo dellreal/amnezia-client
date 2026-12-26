@@ -15,6 +15,8 @@
 #include "platforms/windows/windowsutils.h"
 #include "windowsdaemon.h"
 
+#include "portableTunnelConfig.h"
+#include "portablePipe.h"
 #ifdef AMNEZIA_PORTABLE
 #define TUNNEL_NAMED_PIPE \
   "\\\\."                 \
@@ -119,6 +121,11 @@ void WindowsTunnelService::timeout() {
 bool WindowsTunnelService::start(const QString& configData) {
   logger.debug() << "Starting the tunnel service";
 
+  if (!m_scm || m_service || m_logthread.isRunning()) {
+    portable::startupStage("not-ready", m_scm ? ERROR_BUSY : ERROR_INVALID_HANDLE);
+    return false;
+  }
+  portable::startupStage("preparing");
   m_logworker = new WindowsTunnelLogger(WindowsCommons::tunnelLogFile());
   m_logworker->moveToThread(&m_logthread);
   connect(&m_logthread, &QThread::finished, m_logworker, &QObject::deleteLater);
@@ -136,29 +143,31 @@ bool WindowsTunnelService::start(const QString& configData) {
     m_logworker = nullptr;
   });
 
-#ifndef AMNEZIA_PORTABLE
-  // Let's see if we have to delete a previous instance.
+
   service = OpenService(scm, TUNNEL_SERVICE_NAME, SERVICE_ALL_ACCESS);
   if (service) {
-    logger.debug() << "An existing service has been detected. Let's close it.";
-    const bool removed = stopAndDeleteTunnelService(service);
+    SERVICE_STATUS previous{};
+    const bool stopped = QueryServiceStatus(service, &previous) && previous.dwCurrentState == SERVICE_STOPPED;
+    const bool removed = stopped && stopAndDeleteTunnelService(service);
     CloseServiceHandle(service);
     service = nullptr;
     if (!removed) {
+      portable::startupStage("existing-service", stopped ? ERROR_SERVICE_MARKED_FOR_DELETE : ERROR_BUSY);
       return false;
     }
   }
-#endif
 
-  QString serviceCmdline;
-  {
-    QTextStream out(&serviceCmdline);
-    out << "\"" << qApp->applicationFilePath() << "\" tunneldaemon \""
-        << configData << "\"";
+  portable::TunnelConfig transfer;
+  const auto serviceCmdline = transfer.commandLine(qApp->applicationFilePath(), configData);
+  if (serviceCmdline.isEmpty()) {
+    portable::startupStage("prepare-failed", GetLastError());
+    logger.error() << "Failed to prepare protected tunnel configuration";
+    return false;
   }
 
   logger.debug() << "Service:" << qApp->applicationFilePath();
 
+  portable::startupStage("prepared");
 #ifdef AMNEZIA_PORTABLE
   service = CreateService(scm, TUNNEL_SERVICE_NAME, L"Amnezia Portable (tunnel)",
 #else
@@ -169,6 +178,7 @@ bool WindowsTunnelService::start(const QString& configData) {
                           (const wchar_t*)serviceCmdline.utf16(), nullptr, 0,
                           TEXT("Nsi\0TcpIp\0"), nullptr, nullptr);
   if (!service) {
+    portable::startupStage("create-failed", GetLastError());
     WindowsUtils::windowsLog("Failed to create the tunnel service");
     return false;
   }
@@ -177,6 +187,7 @@ bool WindowsTunnelService::start(const QString& configData) {
       (wchar_t*)L"Manages the Amnezia VPN tunnel connection"};
 
   if (!ChangeServiceConfig2(service, SERVICE_CONFIG_DESCRIPTION, &sd)) {
+    portable::startupStage("description-failed", GetLastError());
     WindowsUtils::windowsLog(
         "Failed to set the description to the tunnel service");
     return false;
@@ -185,16 +196,25 @@ bool WindowsTunnelService::start(const QString& configData) {
   SERVICE_SID_INFO ssi;
   ssi.dwServiceSidType = SERVICE_SID_TYPE_UNRESTRICTED;
   if (!ChangeServiceConfig2(service, SERVICE_CONFIG_SERVICE_SID_INFO, &ssi)) {
+    portable::startupStage("sid-failed", GetLastError());
     WindowsUtils::windowsLog("Failed to set the SID to the tunnel service");
     return false;
   }
 
-  if (!StartService(service, 0, nullptr)) {
-    WindowsUtils::windowsLog("Failed to start the service");
+  portable::startupStage("starting");
+  const BOOL started = StartService(service, 0, nullptr);
+  const DWORD error = started ? ERROR_SUCCESS : GetLastError();
+  portable::startupStage(transfer.received() ? "config-received" : "config-unconfirmed", error);
+  if (!started) {
+    portable::startupStage("start-failed", error);
     return false;
   }
-
   if (waitForServiceStatus(service, SERVICE_RUNNING)) {
+    if (!transfer.received()) {
+      portable::startupStage("missing-ack");
+      return false;
+    }
+    portable::startupStage("running");
     logger.debug() << "The tunnel service is up and running";
     guard.dismiss();
     m_service = service;
@@ -217,6 +237,13 @@ bool WindowsTunnelService::start(const QString& configData) {
 }
 
 static bool stopAndDeleteTunnelService(SC_HANDLE service) {
+  auto remove = qScopeGuard([&] {
+    if (!DeleteService(service)) {
+      const DWORD error = GetLastError();
+      if (error != ERROR_SERVICE_MARKED_FOR_DELETE)
+        portable::startupStage("delete-failed", error);
+    }
+  });
   SERVICE_STATUS status;
   if (!QueryServiceStatus(service, &status)) {
     WindowsUtils::windowsLog("Failed to retrieve the service status");
@@ -241,86 +268,16 @@ static bool stopAndDeleteTunnelService(SC_HANDLE service) {
 
   logger.debug() << "Proceeding with the deletion";
 
-  if (!DeleteService(service)) {
-    WindowsUtils::windowsLog("Failed to delete the service");
-    return false;
-  }
-
   return true;
 }
 
 QString WindowsTunnelService::uapiCommand(const QString& command) {
-  // Create a pipe to the tunnel service.
-  LPTSTR tunnelName = (LPTSTR)TEXT(TUNNEL_NAMED_PIPE);
-  HANDLE pipe = CreateFile(tunnelName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                           OPEN_EXISTING, 0, nullptr);
-  if (pipe == INVALID_HANDLE_VALUE) {
-    return QString();
-  }
-
-  auto guard = qScopeGuard([&] { CloseHandle(pipe); });
-  if (!WaitNamedPipe(tunnelName, 1000)) {
-    WindowsUtils::windowsLog("Failed to wait for named pipes");
-    return QString();
-  }
-
-  DWORD mode = PIPE_READMODE_BYTE;
-  if (!SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr)) {
-    WindowsUtils::windowsLog("Failed to set the read-mode on pipe");
-    return QString();
-  }
-
-  // Write the UAPI command into the pipe.
-  QByteArray message = command.toLocal8Bit();
-  DWORD written;
-  while (!message.endsWith("\n\n")) {
-    message.append('\n');
-  }
-  if (!WriteFile(pipe, message.constData(), message.length(), &written,
-                 nullptr)) {
-    WindowsUtils::windowsLog("Failed to write into the pipe");
-    return QString();
-  }
-
-  // Receive the response from the pipe.
-  QByteArray reply;
-  while (!reply.contains("\n\n")) {
-    char buffer[512];
-    DWORD read = 0;
-    if (!ReadFile(pipe, buffer, sizeof(buffer), &read, nullptr)) {
-      break;
-    }
-
-    reply.append(buffer, read);
-  }
-
-  return QString::fromUtf8(reply).trimmed();
+  return portable::tunnelRequest(TEXT(TUNNEL_NAMED_PIPE), command);
 }
 
 // static
 static bool waitForServiceStatus(SC_HANDLE service, DWORD expectedStatus) {
-  int tries = 0;
-  while (tries < 30) {
-    SERVICE_STATUS status;
-    if (!QueryServiceStatus(service, &status)) {
-      WindowsUtils::windowsLog("Failed to retrieve the service status");
-      return false;
-    }
-
-    if (status.dwCurrentState == expectedStatus) {
-      return true;
-    }
-
-    if (expectedStatus == SERVICE_RUNNING && status.dwCurrentState == SERVICE_STOPPED)
-      return false;
-
-    logger.warning() << "The service is not in the right status yet.";
-
-    Sleep(1000);
-    ++tries;
-  }
-
-  return false;
+  return portable::waitForTunnel(service, expectedStatus, expectedStatus == SERVICE_RUNNING ? 15000 : 5000);
 }
 
 // static

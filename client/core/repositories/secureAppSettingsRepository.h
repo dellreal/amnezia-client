@@ -40,6 +40,7 @@ public:
     void setRouteMode(RouteMode mode);
     bool addVpnSite(RouteMode mode, const QString &site, const QStringList &ips = {});
 #ifdef Q_OS_WIN
+    QVariantMap manualDirectSites() const;
     bool importDirectSites(const QVariantMap &imported);
 #endif
     void addVpnSites(RouteMode mode, const QMap<QString, QStringList> &sites);

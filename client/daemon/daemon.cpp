@@ -232,7 +232,7 @@ bool Daemon::maybeUpdateResolvers(const InterfaceConfig& config) {
       resolvers.append(QHostAddress(config.m_serverIpv6Gateway));
     }
 
-#if defined(Q_OS_WIN) && defined(AMNEZIA_PORTABLE)
+#ifdef Q_OS_WIN
     // Until the tunnel resolver passes the probe, use only the profile's backup.
     if (wgutils()->checkingDns()) resolvers = {QHostAddress(config.m_secondaryDnsServer)};
 #endif
@@ -617,7 +617,7 @@ bool Daemon::supportServerSwitching(const InterfaceConfig& config) const {
   }
   const InterfaceConfig& current =
       m_connections.value(config.m_hopType).m_config;
-#if defined(Q_OS_WIN) && defined(AMNEZIA_PORTABLE)
+#ifdef Q_OS_WIN
   // Recreate the interface and its DNS policy when switching profiles.
   if (current.m_primaryDnsServer != config.m_primaryDnsServer ||
       current.m_secondaryDnsServer != config.m_secondaryDnsServer ||

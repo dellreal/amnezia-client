@@ -129,6 +129,15 @@ QStringList SecureAppSettingsRepository::siteIpList(const QVariant &value)
 }
 
 #ifdef Q_OS_WIN
+QVariantMap SecureAppSettingsRepository::manualDirectSites() const
+{
+    auto sites = vpnSites(RouteMode::VpnAllExceptSites);
+    const auto imported = value("Conf/ImportedDirectSites").toStringList();
+    for (const auto &host : imported)
+        sites.remove(host);
+    return sites;
+}
+
 bool SecureAppSettingsRepository::importDirectSites(const QVariantMap &imported)
 {
     if (imported.isEmpty())

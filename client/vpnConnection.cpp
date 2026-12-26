@@ -99,6 +99,30 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
 #ifdef Q_OS_WIN
     const auto container = m_activeContainer;
     const auto generation = ++m_routeGeneration;
+#ifdef Q_OS_WIN
+    if (usesWindowsTunnel()) {
+        if (state != Vpn::Connected && state != Vpn::Disconnected && state != Vpn::Error)
+            return;
+        auto iface = IpcClient::readyInterface();
+        if (!iface) {
+            qWarning() << "AWG maintenance skipped: helper unavailable";
+            return;
+        }
+        auto watch = [this](const char *operation, QRemoteObjectPendingReply<bool> reply) {
+            auto *call = new QRemoteObjectPendingCallWatcher(reply, this);
+            connect(call, &QRemoteObjectPendingCallWatcher::finished, this, [operation](auto *result) {
+                if (result->error() != QRemoteObjectPendingCall::NoError || !result->returnValue().toBool())
+                    qWarning() << "AWG maintenance failed" << operation;
+                result->deleteLater();
+            });
+            QTimer::singleShot(5000, call, &QObject::deleteLater);
+        };
+        watch("flushDns", iface->flushDns());
+        if (state != Vpn::Connected)
+            watch("clearSavedRoutes", iface->clearSavedRoutes());
+        return;
+    }
+#endif
 #else
     const QString defaultServerId = m_serversRepository->defaultServerId();
     DockerContainer container = DockerContainer::None;
@@ -438,6 +462,10 @@ void VpnConnection::startProtocol(DockerContainer container)
 
 #ifdef Q_OS_WIN
     const auto startingProtocol = m_vpnProtocol;
+#ifdef Q_OS_WIN
+    if (usesWindowsTunnel())
+        qInfo() << "AWG startup attempt" << m_tunnelRetries + 1;
+#endif
 #endif
     createProtocolConnections();
 
@@ -657,6 +685,9 @@ void VpnConnection::failTunnelStartup()
     disconnect(protocol.data(), nullptr, this, nullptr);
     protocol->stop();
     protocol->setLastError(ErrorCode::AmneziaServiceConnectionFailed);
+#ifdef Q_OS_WIN
+    emit vpnProtocolError(ErrorCode::AmneziaServiceConnectionFailed);
+#endif
     setConnectionState(Vpn::Error);
 }
 
@@ -704,7 +735,9 @@ bool VpnConnection::reloadRoutes(bool manual, bool forceRestart)
     if (manual && m_connectionState != Vpn::Connected && m_connectionState != Vpn::Disconnected
         && m_connectionState != Vpn::Error)
         return false;
-    const auto lists = RouteSync::readLists(m_routeFolder);
+    if (!manual && RouteSync::awaitingFirstDownload(m_routeFolder))
+        return false;
+    const auto lists = RouteSync::prepareImport(m_routeFolder, m_appSettingsRepository->manualDirectSites());
     if (lists.digest.isEmpty()) {
         if (!manual)
             emit routesImported({ }, false);
@@ -839,6 +872,16 @@ void VpnConnection::disconnectFromVpn()
                           });
 #endif
 
+#ifdef Q_OS_WIN
+    if (usesWindowsTunnel()) {
+        const auto stopping = m_vpnProtocol;
+        disconnect(stopping.data(), nullptr, this, nullptr);
+        m_vpnProtocol.reset();
+        stopping->stop();
+        setConnectionState(Vpn::Disconnected);
+        return;
+    }
+#endif
     m_vpnProtocol->stop();
 
 #if !defined(Q_OS_ANDROID) && !defined(AMNEZIA_DESKTOP)

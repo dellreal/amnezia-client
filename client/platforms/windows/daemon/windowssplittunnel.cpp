@@ -9,7 +9,8 @@
 #include <memory>
 
 #include "../windowscommons.h"
-#include "../windowsservicemanager.h"
+#include "portableStartup.h"
+#include <QDir>
 #include "logger.h"
 #include "platforms/windows/daemon/windowsfirewall.h"
 #include "platforms/windows/daemon/windowssplittunnel.h"
@@ -178,71 +179,43 @@ std::unique_ptr<WindowsSplitTunnel> WindowsSplitTunnel::create(
     logger.error() << "Conflict detected, abort Split-Tunnel init.";
     return nullptr;
   }
-  // 01: Check if the driver is installed, if not do so.
-  if (!isInstalled()) {
-    logger.debug() << "Driver is not Installed, doing so";
-    auto handle = installDriver();
-    if (handle == INVALID_HANDLE_VALUE) {
-      WindowsUtils::windowsLog("Failed to install Driver");
-      return nullptr;
-    }
-    logger.debug() << "Driver installed";
-    CloseServiceHandle(handle);
-  } else {
-    logger.debug() << "Driver was installed";
+  SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE);
+  if (!manager) return nullptr;
+  auto closeManager = qScopeGuard([&] { CloseServiceHandle(manager); });
+  SC_HANDLE service = OpenServiceW(manager, DRIVER_SERVICE_NAME, SERVICE_QUERY_STATUS | SERVICE_START);
+  const bool owned = !service;
+  if (owned) {
+    if (GetLastError() != ERROR_SERVICE_DOES_NOT_EXIST) return nullptr;
+    const auto path = QDir::toNativeSeparators(qApp->applicationDirPath() + "/" + DRIVER_FILENAME);
+    if (!QFileInfo(path).isFile()) return nullptr;
+    service = CreateServiceW(manager, DRIVER_SERVICE_NAME, L"Amnezia Split Tunnel Service",
+                             SERVICE_QUERY_STATUS | SERVICE_START | SERVICE_STOP | DELETE,
+                             SERVICE_KERNEL_DRIVER, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL,
+                             reinterpret_cast<LPCWSTR>(path.utf16()), nullptr, nullptr, nullptr, nullptr, nullptr);
+    if (!service) return nullptr;
   }
-  // 02: Now check if the service is running
-  auto driver_manager =
-      WindowsServiceManager::open(QString::fromWCharArray(DRIVER_SERVICE_NAME));
-  if (Q_UNLIKELY(driver_manager == nullptr)) {
-    // Let's be fair if we end up here,
-    // after checking it exists and installing it,
-    // this is super unlikeley
-    Q_ASSERT(false);
-    logger.error()
-        << "WindowsServiceManager was unable fo find Split Tunnel service?";
+  auto cleanup = qScopeGuard([&] {
+    if (owned) releaseService(service);
+    else CloseServiceHandle(service);
+  });
+  SERVICE_STATUS status{};
+  if (!QueryServiceStatus(service, &status)) return nullptr;
+  if (status.dwCurrentState == SERVICE_STOPPED && !StartServiceW(service, 0, nullptr)
+      && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING) return nullptr;
+  if (!portable::waitForTunnel(service, SERVICE_RUNNING, 5000)) return nullptr;
+  HANDLE device = CreateFileW(DRIVER_SYMLINK, GENERIC_READ | GENERIC_WRITE, 0,
+                               nullptr, OPEN_EXISTING, 0, nullptr);
+  if (device == INVALID_HANDLE_VALUE) return nullptr;
+  if (!initDriver(device)) {
+    CloseHandle(device);
     return nullptr;
   }
-  if (!driver_manager->isRunning()) {
-    logger.debug() << "Driver is not running, starting it";
-    // Start the service
-    if (!driver_manager->startService()) {
-      logger.error() << "Failed to start Split Tunnel Service";
-      return nullptr;
-    };
+  auto tunnel = std::make_unique<WindowsSplitTunnel>(device);
+  if (owned) {
+    tunnel->m_ownedService = service;
+    cleanup.dismiss();
   }
-  // 03: Open the Driver Symlink
-  auto driverFile = CreateFileW(DRIVER_SYMLINK, GENERIC_READ | GENERIC_WRITE, 0,
-                                nullptr, OPEN_EXISTING, 0, nullptr);
-  ;
-  if (driverFile == INVALID_HANDLE_VALUE) {
-    WindowsUtils::windowsLog("Failed to open Driver: ");
-    // Only once, if the opening did not work. Try to reboot it. #
-    logger.info()
-        << "Failed to open driver, attempting only once to reboot driver";
-    if (!driver_manager->stopService()) {
-      logger.error() << "Unable stop driver";
-      return nullptr;
-    };
-    logger.info() << "Stopped driver, starting it again.";
-    if (!driver_manager->startService()) {
-      logger.error() << "Unable start driver";
-      return nullptr;
-    };
-    logger.info() << "Opening again.";
-    driverFile = CreateFileW(DRIVER_SYMLINK, GENERIC_READ | GENERIC_WRITE, 0,
-                             nullptr, OPEN_EXISTING, 0, nullptr);
-    if (driverFile == INVALID_HANDLE_VALUE) {
-      logger.error() << "Opening Failed again, sorry!";
-      return nullptr;
-    }
-  }
-  if (!initDriver(driverFile)) {
-    logger.error() << "Failed to init driver";
-    return nullptr;
-  }
-  // We're ready to talk to the driver, it's alive and setup.
-  return std::make_unique<WindowsSplitTunnel>(driverFile);
+  return tunnel;
 }
 
 bool WindowsSplitTunnel::initDriver(HANDLE driverIO) {
@@ -287,7 +260,7 @@ WindowsSplitTunnel::WindowsSplitTunnel(HANDLE driverIO) : m_driver(driverIO) {
 
 WindowsSplitTunnel::~WindowsSplitTunnel() {
   CloseHandle(m_driver);
-  uninstallDriver();
+  if (m_ownedService) releaseService(m_ownedService);
 }
 
 bool WindowsSplitTunnel::excludeApps(const QStringList& appPaths) {
@@ -617,60 +590,13 @@ std::vector<uint8_t> WindowsSplitTunnel::generateProcessBlob() {
 }
 
 // static
-SC_HANDLE WindowsSplitTunnel::installDriver() {
-  LPCWSTR displayName = L"Amnezia Split Tunnel Service";
-  QFileInfo driver(qApp->applicationDirPath() + "/" + DRIVER_FILENAME);
-  if (!driver.exists()) {
-    logger.error() << "Split Tunnel Driver File not found "
-                   << driver.absoluteFilePath();
-    return (SC_HANDLE)INVALID_HANDLE_VALUE;
-  }
-  auto path = driver.absolutePath() + "/" + DRIVER_FILENAME;
-  auto binPath = (const wchar_t*)path.utf16();
-  auto scm_rights = SC_MANAGER_ALL_ACCESS;
-  auto serviceManager = OpenSCManager(nullptr,  // local computer
-                                      nullptr,  // servicesActive database
-                                      scm_rights);
-  auto service = CreateService(
-      serviceManager, DRIVER_SERVICE_NAME, displayName, SERVICE_ALL_ACCESS,
-      SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, binPath,
-      nullptr, nullptr, nullptr, nullptr, nullptr);
-  CloseServiceHandle(serviceManager);
-  return service;
-}
-// static
-bool WindowsSplitTunnel::uninstallDriver() {
-  auto scm_rights = SC_MANAGER_ALL_ACCESS;
-  auto serviceManager = OpenSCManager(NULL,  // local computer
-                                      NULL,  // servicesActive database
-                                      scm_rights);
-
-  auto servicehandle =
-      OpenService(serviceManager, DRIVER_SERVICE_NAME, GENERIC_READ);
-  auto result = DeleteService(servicehandle);
-  if (result) {
-    logger.debug() << "Split Tunnel Driver Removed";
-  }
-  return result;
-}
-// static
-bool WindowsSplitTunnel::isInstalled() {
-  // Check if the Drivers I/O File is present
-  auto symlink = QFileInfo(QString::fromWCharArray(DRIVER_SYMLINK));
-  if (symlink.exists()) {
-    return true;
-  }
-  // If not check with SCM, if the kernel service exists
-  auto scm_rights = SC_MANAGER_ALL_ACCESS;
-  auto serviceManager = OpenSCManager(NULL,  // local computer
-                                      NULL,  // servicesActive database
-                                      scm_rights);
-  auto servicehandle =
-      OpenService(serviceManager, DRIVER_SERVICE_NAME, GENERIC_READ);
-  auto err = GetLastError();
-  CloseServiceHandle(serviceManager);
-  CloseServiceHandle(servicehandle);
-  return err != ERROR_SERVICE_DOES_NOT_EXIST;
+void WindowsSplitTunnel::releaseService(SC_HANDLE service) {
+  SERVICE_STATUS status{};
+  if (ControlService(service, SERVICE_CONTROL_STOP, &status))
+    portable::waitForTunnel(service, SERVICE_STOPPED, 5000);
+  if (!DeleteService(service) && GetLastError() != ERROR_SERVICE_MARKED_FOR_DELETE)
+    WindowsUtils::windowsLog("Failed to remove split tunnel service");
+  CloseServiceHandle(service);
 }
 
 QString WindowsSplitTunnel::convertPath(const QString& path) {
@@ -727,35 +653,17 @@ QString WindowsSplitTunnel::convertPath(const QString& path) {
 
 // static
 bool WindowsSplitTunnel::detectConflict() {
-  auto scm_rights = SC_MANAGER_ENUMERATE_SERVICE;
-  auto serviceManager = OpenSCManager(NULL,  // local computer
-                                      NULL,  // servicesActive database
-                                      scm_rights);
-  auto cleanup = qScopeGuard([&] { CloseServiceHandle(serviceManager); });
-  // Query for Mullvad Service.
-  auto servicehandle =
-      OpenService(serviceManager, MV_SERVICE_NAME, GENERIC_READ);
-  auto err = GetLastError();
-  CloseServiceHandle(servicehandle);
-  if (err != ERROR_SERVICE_DOES_NOT_EXIST) {
-    WindowsUtils::windowsLog("Mullvad Detected - Disabling SplitTunnel: ");
-    // Mullvad is installed, so we would certainly break things.
+  auto manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!manager) return true;
+  auto cleanup = qScopeGuard([&] { CloseServiceHandle(manager); });
+  const auto exists = [manager](LPCWSTR name) {
+    auto handle = OpenServiceW(manager, name, SERVICE_QUERY_STATUS);
+    if (!handle) return GetLastError() != ERROR_SERVICE_DOES_NOT_EXIST;
+    CloseServiceHandle(handle);
     return true;
-  }
-  auto symlink = QFileInfo(QString::fromWCharArray(DRIVER_SYMLINK));
-  if (!symlink.exists()) {
-    // The driver is not loaded / installed.. MV is not installed, all good!
-    logger.info() << "No Split-Tunnel Conflict detected, continue.";
-    return false;
-  }
-  // The driver exists, so let's check if it has been created by us.
-  // If our service is not present, it's has been created by
-  // someone else so we should not use that :)
-  servicehandle =
-      OpenService(serviceManager, DRIVER_SERVICE_NAME, GENERIC_READ);
-  err = GetLastError();
-  CloseServiceHandle(servicehandle);
-  return err == ERROR_SERVICE_DOES_NOT_EXIST;
+  };
+  if (exists(MV_SERVICE_NAME)) return true;
+  return QFileInfo::exists(QString::fromWCharArray(DRIVER_SYMLINK)) && !exists(DRIVER_SERVICE_NAME);
 }
 
 bool WindowsSplitTunnel::isRunning() { return getState() == STATE_RUNNING; }
