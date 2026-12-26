@@ -1,34 +1,34 @@
 # AmneziaVPN by dellreal
 
-🇷🇺 [Русский](README_RU.md) | 🇬🇧 [English](README.md)
+[<img src="https://github.githubassets.com/images/icons/emoji/unicode/1f1f7-1f1fa.png?v8" width="20" height="20" alt=""> Русский](README.md) | [<img src="https://github.githubassets.com/images/icons/emoji/unicode/1f1ec-1f1e7.png?v8" width="20" height="20" alt=""> English](README_EN.md)
 
-[![Base AmneziaVPN 5.1.1.11](https://img.shields.io/badge/AmneziaVPN-5.1.1.11-blue)](https://github.com/amnezia-vpn/amnezia-client)
+[![База AmneziaVPN 5.1.1.11](https://img.shields.io/badge/AmneziaVPN-5.1.1.11-blue)](https://github.com/amnezia-vpn/amnezia-client)
 [![dellreal Revision 2](https://img.shields.io/badge/dellreal-Revision%202-orange)](https://github.com/dellreal/amnezia-client/releases)
-[![Asset downloads](https://img.shields.io/github/downloads/dellreal/amnezia-client/total?label=asset%20downloads)](https://github.com/dellreal/amnezia-client/releases)
+[![Загрузки файлов](https://img.shields.io/github/downloads/dellreal/amnezia-client/total?label=Загрузки%20файлов)](https://github.com/dellreal/amnezia-client/releases)
 [![GitHub Stars](https://img.shields.io/github/stars/dellreal/amnezia-client)](https://github.com/dellreal/amnezia-client/stargazers)
 [![GPL-3.0](https://img.shields.io/github/license/dellreal/amnezia-client)](LICENSE)
 
-A **Windows x64** fork of [AmneziaVPN](https://github.com/amnezia-vpn/amnezia-client) with scheduled updates for exclusion lists and built-in AmneziaWG routing.
+Форк [AmneziaVPN](https://github.com/amnezia-vpn/amnezia-client) для **Windows x64** с автоматическим обновлением списков исключений и внутренней маршрутизацией AmneziaWG.
 
-**[Download Portable or the installer](https://github.com/dellreal/amnezia-client/releases/latest)** · [Setup and build guide (Russian)](deploy/WINDOWS_DELLREAL.md)
+**[Скачать Portable или установщик](https://github.com/dellreal/amnezia-client/releases/latest)** · [Настройка и сборка](deploy/WINDOWS_DELLREAL.md)
 
-**Important.** The installer replaces any existing installation of the official AmneziaVPN client.
+**Важно.** Установщик заменит оригинальный клиент AmneziaVPN, если он уже установлен.
 
-## What changed
+## Что изменилось
 
-- **Exclusion lists.** The client downloads exclusion lists from selected GitHub sources on a schedule. When you import lists or connect, it merges them with your rules from `amnezia_my.json`.
-- **AmneziaWG split tunneling.** The built-in router handles IPv4 exclusions without adding thousands of entries to the Windows routing table.
-- **Encrypted DNS.** For the standard Amnezia DNS server pair, the built-in proxy sends queries through the VPN to Google DNS over DoH and falls back to DoT.
-- **AmneziaWG startup.** The client passes the configuration through protected shared memory. The Windows service registration event records a one-time identifier without AWG keys.
-- **Server latency.** The client shows ping times in the server list (not the location list).
+- **Списки исключений.** Клиент по расписанию загружает списки исключений из выбранных источников на GitHub. При импорте или подключении объединяет их с личными правилами из `amnezia_my.json`.
+- **Раздельное туннелирование AmneziaWG.** Встроенный маршрутизатор обрабатывает IPv4-исключения без добавления тысяч маршрутов в таблицу маршрутизации Windows.
+- **Защищённый DNS.** Для штатной пары DNS-серверов Amnezia встроенный прокси отправляет запросы через VPN в Google DNS по DoH. Если DoH недоступен, использует DoT.
+- **Запуск AmneziaWG.** Клиент передаёт конфигурацию через защищённую область памяти. В журнал регистрации служб Windows попадает одноразовый идентификатор без ключей AWG.
+- **Пинг серверов.** Клиент показывает задержку в списке серверов (не локаций).
 
-## Personal exclusions
+## Личные исключения
 
-The default folder is `%APPDATA%\AmneziaVPN.ORG\AmneziaVPN\lists`. If you already selected a different folder in the list update settings, the client keeps using it.
+Папка по умолчанию — `%APPDATA%\AmneziaVPN.ORG\AmneziaVPN\lists`. Выбранная ранее папка сохраняется. Изменить её можно в разделе **Настройки → Обновление списков**.
 
-1. Select [lib4u](https://github.com/lib4u/amnezia-tunneling-ru), [w1zardz](https://github.com/w1zardz/amnezia-vpn-russia-split-tunneling), or both and choose **Update now**. The client saves the combined list to `amnezia.json`.
-2. Add your domains, IPv4 addresses or subnets and choose **Import**. The client saves manual exclusions to `amnezia_my.json` and applies both lists.
+1. Выберите источники [lib4u](https://github.com/lib4u/amnezia-tunneling-ru) и/или [w1zardz](https://github.com/w1zardz/amnezia-vpn-russia-split-tunneling) и нажмите **Обновить сейчас**. Клиент сохранит общий список в `amnezia.json`.
+2. Добавьте свои домены, IPv4-адреса или подсети и нажмите **Импорт**. Клиент сохранит ручные исключения в `amnezia_my.json` и применит оба списка.
 
-The first import creates the personal file if missing. You can [edit it by hand](deploy/WINDOWS_DELLREAL.md#файлы-в-выбранной-папке). GitHub updates only change the shared list.
+При первом импорте клиент создаст личный файл, если его ещё нет. Его можно [редактировать вручную](deploy/WINDOWS_DELLREAL.md#файлы-в-выбранной-папке). Обновление с GitHub меняет только общий список.
 
-[Upstream project and documentation](https://github.com/amnezia-vpn/amnezia-client#readme) · [Third-party licenses](THIRD_PARTY_LICENSES.md)
+[Оригинальный проект и документация](https://github.com/amnezia-vpn/amnezia-client#readme) · [Лицензии компонентов](THIRD_PARTY_LICENSES.md)
