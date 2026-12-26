@@ -3,7 +3,7 @@
 [<img src="https://github.githubassets.com/images/icons/emoji/unicode/1f1f7-1f1fa.png?v8" width="20" height="20" alt=""> Русский](README.md) | [<img src="https://github.githubassets.com/images/icons/emoji/unicode/1f1ec-1f1e7.png?v8" width="20" height="20" alt=""> English](README_EN.md)
 
 [![Base AmneziaVPN 5.1.1.11](https://img.shields.io/badge/AmneziaVPN-5.1.1.11-blue)](https://github.com/amnezia-vpn/amnezia-client)
-[![dellreal Revision 2](https://img.shields.io/badge/dellreal-Revision%202-orange)](https://github.com/dellreal/amnezia-client/releases)
+[![Revision 2](https://img.shields.io/badge/Revision-2-orange)](https://github.com/dellreal/amnezia-client/releases)
 [![Asset downloads](https://img.shields.io/github/downloads/dellreal/amnezia-client/total?label=asset%20downloads)](https://github.com/dellreal/amnezia-client/releases)
 [![GitHub Stars](https://img.shields.io/github/stars/dellreal/amnezia-client)](https://github.com/dellreal/amnezia-client/stargazers)
 [![GPL-3.0](https://img.shields.io/github/license/dellreal/amnezia-client)](LICENSE)
