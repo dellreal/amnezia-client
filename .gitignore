@@ -155,3 +155,13 @@ gwenv.sh
 *.key
 /deploy/build.json
 /build.json
+
+/tools/
+.env
+.env.local
+amnezia_my.json
+/amnezia.json
+*.pcap
+*.pcapng
+*.etl
+*.dmp

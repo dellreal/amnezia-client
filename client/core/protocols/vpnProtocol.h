@@ -2,6 +2,7 @@
 #define VPNPROTOCOL_H
 
 #include <QObject>
+#include <functional>
 #include <QString>
 #include <QJsonObject>
 #include <QtQml/qqml.h>
@@ -60,6 +61,9 @@ public:
     virtual bool isDisconnected() const;
     virtual ErrorCode start() = 0;
     virtual void stop() = 0;
+#ifdef Q_OS_WIN
+    virtual void refreshSites(const QJsonObject &, bool, std::function<void(bool)> done) { done(false); }
+#endif
 
     Vpn::ConnectionState connectionState() const;
     ErrorCode lastError() const;

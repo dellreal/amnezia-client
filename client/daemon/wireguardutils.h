@@ -33,6 +33,9 @@ class WireguardUtils : public QObject {
   explicit WireguardUtils(QObject* parent) : QObject(parent){};
   virtual ~WireguardUtils() = default;
 
+#if defined(Q_OS_WIN) && defined(AMNEZIA_PORTABLE)
+  virtual bool checkingDns() const { return false; }
+#endif
   virtual bool interfaceExists() = 0;
   virtual QString interfaceName() { return WG_INTERFACE; }
   virtual bool addInterface(const InterfaceConfig& config) = 0;
@@ -47,6 +50,7 @@ class WireguardUtils : public QObject {
   
   virtual bool addExclusionRoute(const IPAddress& prefix) = 0;
 #ifdef Q_OS_WIN
+  virtual bool setSiteRoutes(const QList<IPAddress>& sites, const std::function<bool()>& cancelled) = 0;
   virtual bool addExclusionRoutes(const QList<IPAddress>& prefixes,
                           const std::function<bool()>& cancelled) = 0;
 #endif

@@ -4,7 +4,9 @@
 
 #include "windowsroutemonitor.h"
 
+#include <algorithm>
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <QThread>
 #include <QTimer>
 #include <QElapsedTimer>
@@ -426,9 +428,165 @@ static MIB_IPFORWARD_ROW2* makeExclusionRoute(const IPAddress& prefix) {
   return data;
 }
 
+void WindowsRouteMonitor::filterRoutes(MIB_IPFORWARD_TABLE2* table, bool checkMissing) {
+  QSet<IPAddress> present;
+  ULONG kept = 0;
+  for (ULONG i = 0; i < table->NumEntries; ++i) {
+    const auto& row = table->Table[i];
+    if (ownsExclusion(row)) {
+      if (checkMissing) {
+        const auto& dest = row.DestinationPrefix;
+        present.insert(IPAddress(prefixToAddress(&dest), dest.PrefixLength));
+      }
+    } else if (row.InterfaceLuid.Value != m_luid) {
+      table->Table[kept++] = row;
+    }
+  }
+  table->NumEntries = kept;
+  if (checkMissing) {
+    for (auto it = m_exclusionRoutes.cbegin(); it != m_exclusionRoutes.cend(); ++it)
+      if (!present.contains(it.key())) it.value()->InterfaceLuid.Value = 0;
+  }
+}
+
+bool WindowsRouteMonitor::setSiteRoutes(const QList<IPAddress>& sites,
+                                        const std::function<bool()>& cancelled) {
+  MIB_IPFORWARD_TABLE2* table = nullptr;
+  if (GetIpForwardTable2(AF_UNSPEC, &table) != NO_ERROR) return false;
+  auto release = qScopeGuard([&] { FreeMibTable(table); });
+  filterRoutes(table);
+  if (!updateInterfaceMetrics(AF_UNSPEC)) return false;
+  const auto previous = m_installedSites;
+  const auto priorInternal = m_internalSites;
+  if (!reconcileSites(sites, table, cancelled)) {
+    if ((previous != m_installedSites || priorInternal != m_internalSites) && !reconcileSites(m_sites, table, {}))
+      logger.error() << "Failed to restore previous site routes";
+    return false;
+  }
+  m_sites = sites;
+  updateCapturedRoutes(AF_UNSPEC, table);
+  return true;
+}
+
+ULONG WindowsRouteMonitor::partitionRoutes(const MIB_IPFORWARD_TABLE2* table,
+                                           QSet<IPAddress>& native,
+                                           QSet<IPAddress>& internal) const {
+  if (!m_sink) return 0;
+  ULONG index = 0;
+  ULONG best = ULONG_MAX;
+  QList<IPAddress> reserved{m_peer};
+  for (ULONG i = 0; i < table->NumEntries; ++i) {
+    const auto& row = table->Table[i];
+    const auto& dest = row.DestinationPrefix;
+    if (dest.Prefix.si_family != AF_INET) continue;
+    if (dest.PrefixLength) {
+      reserved.append(IPAddress(prefixToAddress(&dest), dest.PrefixLength));
+      continue;
+    }
+    const auto metric = m_interfaceMetricsIpv4.constFind(row.InterfaceLuid.Value);
+    if (metric == m_interfaceMetricsIpv4.cend()) continue;
+    const auto total = quint64(row.Metric) + metric.value();
+    if (total < best) {
+      best = ULONG(total);
+      index = row.InterfaceIndex;
+    }
+  }
+  for (auto it = native.begin(); it != native.end();) {
+    if (it->type() != QAbstractSocket::IPv4Protocol || it->prefixLength() < 8 ||
+        std::any_of(reserved.cbegin(), reserved.cend(), [&](const IPAddress& other) {
+          return it->overlaps(other);
+        })) {
+      ++it;
+    } else {
+      internal.insert(*it);
+      it = native.erase(it);
+    }
+  }
+  return index;
+}
+
+bool WindowsRouteMonitor::reconcileSites(const QList<IPAddress>& sites,
+                                         MIB_IPFORWARD_TABLE2* table,
+                                         const std::function<bool()>& cancelled) {
+  QSet<IPAddress> desired;
+  QSet<quint32> levels[33];
+  QSet<quint32> barriers[33];
+  for (ULONG i = 0; i < table->NumEntries; ++i) {
+    const auto& p = table->Table[i].DestinationPrefix;
+    if (p.Prefix.si_family == AF_INET && p.PrefixLength <= 32)
+      barriers[p.PrefixLength].insert(ntohl(p.Prefix.Ipv4.sin_addr.s_addr));
+  }
+  // Subtract individual VPN resolvers before aggregation and native fallback.
+  const auto directSites = IPAddress::excludeAddresses(sites, m_resolvers);
+  for (const auto& site : directSites) {
+    const auto& addr = site.address();
+    if (addr.isNull()) return false;
+    if (addr.isLoopback() || addr.isBroadcast() || addr.isLinkLocal() || addr.isMulticast()) continue;
+    const int bits = site.prefixLength();
+    if (site.type() != QAbstractSocket::IPv4Protocol || bits < 8 || bits > 32 ||
+        (addr.toIPv4Address() & ((1u << (32 - bits)) - 1u))) {
+      desired.insert(site);
+      continue;
+    }
+    levels[bits].insert(addr.toIPv4Address());
+  }
+  QSet<quint32> networks[33];
+  for (int bits = 32; bits >= 8; --bits) {
+    const quint32 step = 1u << (32 - bits);
+    for (auto addr : levels[bits]) {
+      const auto sibling = addr ^ step;
+      const auto parent = addr & ~step;
+      if (bits > 8 && !barriers[bits].contains(addr) && !barriers[bits].contains(sibling) &&
+          !barriers[bits-1].contains(parent) && networks[bits].remove(sibling)) {
+        levels[bits-1].insert(parent);
+      } else {
+        networks[bits].insert(addr);
+      }
+    }
+  }
+  for (int bits = 8; bits <= 32; ++bits) {
+    for (auto addr : networks[bits]) {
+      bool covered = false;
+      for (int n = bits; n >= 8; --n) {
+        const auto start = addr & (0xffffffffu << (32 - n));
+        if (barriers[n].contains(start)) break;
+        if (n < bits && networks[n].contains(start)) {
+          covered = true;
+          break;
+        }
+      }
+      if (!covered) desired.insert(IPAddress(QHostAddress(addr), bits));
+    }
+  }
+  QSet<IPAddress> internal;
+  const ULONG index = partitionRoutes(table, desired, internal);
+  const auto added = desired - m_installedSites;
+  if (!installRoutes(added.values(), cancelled, table)) return false;
+  m_installedSites.unite(added);
+  if (m_sink && (m_internalSites != internal || index != m_egress)) {
+    if (!m_sink(index, internal)) return false;
+    m_internalSites = std::move(internal);
+    m_egress = index;
+    logger.debug() << "Internal routes" << m_internalSites.size() << "Windows routes" << desired.size();
+  }
+  QScopedValueRollback<bool> batch(m_batchRemoval, true);
+  bool ok = true;
+  for (const auto& stale : m_installedSites - desired) {
+    if (deleteExclusionRoute(stale)) m_installedSites.remove(stale);
+    else ok = false;
+  }
+  return ok;
+}
+
 bool WindowsRouteMonitor::addExclusionRoutes(
     const QList<IPAddress>& prefixes, const std::function<bool()>& cancelled) {
-  if (prefixes.isEmpty()) return true;
+  return installRoutes(prefixes, cancelled, nullptr);
+}
+
+bool WindowsRouteMonitor::installRoutes(const QList<IPAddress>& prefixes,
+                                        const std::function<bool()>& cancelled,
+                                        MIB_IPFORWARD_TABLE2* snapshot) {
+  if (prefixes.isEmpty()) return !cancelled || !cancelled();
   QElapsedTimer clock;
   clock.start();
   QList<IPAddress> pending;
@@ -442,11 +600,11 @@ bool WindowsRouteMonitor::addExclusionRoutes(
       pending.append(prefix);
   }
 
-  PMIB_IPFORWARD_TABLE2 table = nullptr;
+  PMIB_IPFORWARD_TABLE2 table = snapshot;
   auto release = qScopeGuard([&] {
-    if (table) FreeMibTable(table);
+    if (table && !snapshot) FreeMibTable(table);
   });
-  if (!pending.isEmpty()) {
+  if (!snapshot && !pending.isEmpty()) {
     DWORD result = GetIpForwardTable2(AF_UNSPEC, &table);
     if (result != NO_ERROR || !updateInterfaceMetrics(AF_UNSPEC)) {
       logger.error() << "Exclusion snapshot failed" << result;
@@ -483,7 +641,7 @@ bool WindowsRouteMonitor::addExclusionRoutes(
     added.append(prefix);
   }
   if (interrupted()) return false;
-  if (table) updateCapturedRoutes(AF_UNSPEC, table);
+  if (table && !snapshot) updateCapturedRoutes(AF_UNSPEC, table);
   for (auto it = counts.cbegin(); it != counts.cend(); ++it)
     m_references[it.key()] += it.value();
   rollback.dismiss();
@@ -510,7 +668,7 @@ bool WindowsRouteMonitor::deleteExclusionRoute(const IPAddress& prefix) {
   }
 
   // Captured routes might have changed.
-  updateCapturedRoutes(data->DestinationPrefix.Prefix.si_family);
+  if (!m_batchRemoval) updateCapturedRoutes(data->DestinationPrefix.Prefix.si_family);
 
   delete data;
   return true;
@@ -545,7 +703,7 @@ void WindowsRouteMonitor::scheduleRefresh() {
   ++m_notifications;
   if (m_refreshPending) return;
   m_refreshPending = true;
-  QTimer::singleShot(0, this, [this] {
+  QTimer::singleShot(150, this, [this] {
     logger.debug() << "Batched route notifications" << m_notifications;
     m_notifications = 0;
     m_refreshPending = false;
@@ -580,6 +738,9 @@ void WindowsRouteMonitor::routeChanged() {
     FreeMibTable(table);
     return;
   }
+  filterRoutes(table, true);
+  if (!m_sites.isEmpty() && !reconcileSites(m_sites, table, {}))
+    logger.error() << "Failed to reconcile site routes";
   updateCapturedRoutes(AF_UNSPEC, table);
   for (MIB_IPFORWARD_ROW2* data : m_exclusionRoutes) {
     updateExclusionRoute(data, table);

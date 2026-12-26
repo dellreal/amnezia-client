@@ -2,6 +2,7 @@
 #define WIREGUARDPROTOCOL_H
 
 #include <QObject>
+#include <functional>
 #include <QProcess>
 #include <QString>
 #include <QTemporaryFile>
@@ -22,6 +23,9 @@ public:
     ErrorCode start() override;
     void stop() override;
 
+#ifdef Q_OS_WIN
+    void refreshSites(const QJsonObject &config, bool probe, std::function<void(bool)> done) override;
+#endif
     ErrorCode startMzImpl();
     ErrorCode stopMzImpl();
 

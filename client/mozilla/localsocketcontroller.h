@@ -29,6 +29,9 @@ class LocalSocketController final : public ControllerImpl {
   void deactivate() override;
 
   void checkStatus() override;
+#ifdef Q_OS_WIN
+  void refreshSites(QJsonObject request, bool probe, std::function<void(bool)> done);
+#endif
 
   void getBackendLogs(std::function<void(const QString&)>&& callback) override;
 
@@ -62,6 +65,12 @@ class LocalSocketController final : public ControllerImpl {
   QString m_deviceIpv4;
   std::function<void(const QString&)> m_logCallback = nullptr;
 
+#ifdef Q_OS_WIN
+  QTimer m_probeTimer;
+  std::function<void(bool)> m_siteReply;
+  int m_siteRequest = 0;
+  qint64 m_initialRx = -1;
+#endif
   QTimer m_initializingTimer;
   uint32_t m_initializingRetry = 0;
 };

@@ -56,6 +56,17 @@ void WireguardProtocol::stop()
     stopMzImpl();
 }
 
+#ifdef Q_OS_WIN
+void WireguardProtocol::refreshSites(const QJsonObject &config, bool probe, std::function<void(bool)> done)
+{
+    const auto data = m_rawConfig.value(m_rawConfig.value("protocol").toString() + "_config_data").toObject();
+    QJsonObject request { { "peer", data.value(configKey::serverPubKey) } };
+    if (config.value(configKey::splitTunnelType).toInt() == 2)
+        request.insert("sites", config.value(configKey::splitTunnelSites));
+    static_cast<LocalSocketController *>(m_impl.data())->refreshSites(request, probe, std::move(done));
+}
+#endif
+
 ErrorCode WireguardProtocol::startMzImpl()
 {
     QString protocolName = m_rawConfig.value("protocol").toString();

@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -324,6 +325,164 @@ private slots:
         }
     }
 
+    void liveRouteRefresh()
+    {
+        if (!qEnvironmentVariableIsSet("AMNEZIA_OFFLINE_TEST"))
+            QSKIP("Requires offline IPC");
+        class Protocol : public VpnProtocol
+        {
+        public:
+            Protocol() : VpnProtocol({}) {}
+            ErrorCode start() override { setConnectionState(Vpn::Connected); return ErrorCode::NoError; }
+            void stop() override { setConnectionState(Vpn::Disconnected); }
+            void refreshSites(const QJsonObject &config, bool probe, std::function<void(bool)> done) override
+            {
+                ++requests;
+                sites = config["splitTunnelSites"].toArray();
+                probing = probe;
+                reply = std::move(done);
+            }
+            int requests = 0;
+            bool probing = false;
+            QJsonArray sites;
+            std::function<void(bool)> reply;
+        };
+        class Connection : public VpnConnection
+        {
+        public:
+            using VpnConnection::VpnConnection;
+            Protocol *active = nullptr;
+            int starts = 0;
+            VpnProtocol *makeProtocol(DockerContainer, const QJsonObject &) override
+            {
+                ++starts;
+                return active = new Protocol;
+            }
+        };
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto save = [&](const QString &name, QByteArray data) {
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(file.write(data), data.size());
+        };
+        save("amnezia.json", R"([{"hostname":"192.0.2.1"}])");
+        save("amnezia_my.json", "[]");
+        auto *repo = m_coreController->m_appSettingsRepository;
+        repo->setRouteMode(RouteMode::VpnAllExceptSites);
+        repo->setSitesSplitTunnelingEnabled(true);
+        Connection vpn(m_coreController->m_serversRepository, repo);
+        vpn.setRouteFolder(dir.path());
+        vpn.connectToVpn("test", DockerContainer::Awg, {{"hostName", "127.0.0.1"}});
+        QSignalSpy imported(&vpn, &VpnConnection::routesImported);
+        vpn.reconnectToVpn();
+        vpn.reconnectToVpn();
+        QCOMPARE(vpn.active->requests, 1);
+        QVERIFY(vpn.active->probing);
+        vpn.active->reply(true);
+        QCOMPARE(vpn.starts, 1);
+        QCOMPARE(vpn.connectionState(), Vpn::Connected);
+        save("amnezia_my.json", R"([{"hostname":"example.test","ips":["198.51.100.1"]}])");
+        vpn.importRoutes();
+        QCOMPARE(vpn.active->requests, 2);
+        QVERIFY(!vpn.active->probing);
+        QVERIFY(vpn.active->sites.contains("198.51.100.1"));
+        vpn.active->reply(true);
+        QCOMPARE(imported.size(), 2);
+        QCOMPARE(vpn.starts, 1);
+        vpn.reconnectToVpn();
+        auto fail = vpn.active->reply;
+        fail(false);
+        QTRY_COMPARE(vpn.starts, 2);
+        vpn.importRoutes();
+        auto stale = vpn.active->reply;
+        imported.clear();
+        vpn.disconnectFromVpn();
+        stale(false);
+        QCOMPARE(vpn.starts, 2);
+        QCOMPARE(imported.size(), 1);
+        QVERIFY(imported.first().first().toByteArray().isEmpty());
+    }
+
+    void tunnelRecovery()
+    {
+        if (!qEnvironmentVariableIsSet("AMNEZIA_OFFLINE_TEST"))
+            QSKIP("Requires offline IPC");
+        class Protocol : public VpnProtocol
+        {
+        public:
+            explicit Protocol(Vpn::ConnectionState result) : VpnProtocol({ }), result(result) { }
+            ErrorCode start() override
+            {
+                if (result != Vpn::Unknown)
+                    setConnectionState(result);
+                return ErrorCode::NoError;
+            }
+            void stop() override { setConnectionState(Vpn::Disconnected); }
+            Vpn::ConnectionState result;
+        };
+        class Connection : public VpnConnection
+        {
+        public:
+            using VpnConnection::VpnConnection;
+            QList<Vpn::ConnectionState> results;
+            int starts = 0;
+            VpnProtocol *makeProtocol(DockerContainer, const QJsonObject &) override
+            {
+                ++starts;
+                return new Protocol(results.isEmpty() ? Vpn::Disconnected : results.takeFirst());
+            }
+        };
+        Connection vpn(m_coreController->m_serversRepository, m_coreController->m_appSettingsRepository);
+        const QJsonObject config { { "hostName", "127.0.0.1" } };
+        vpn.results = { Vpn::Connected, Vpn::Disconnected, Vpn::Connected };
+        vpn.connectToVpn("test", DockerContainer::Awg, config);
+        QCOMPARE(vpn.connectionState(), Vpn::Connected);
+        vpn.reconnectToVpn();
+        vpn.reconnectToVpn();
+        QTRY_COMPARE_WITH_TIMEOUT(vpn.starts, 3, 5000);
+        QCOMPARE(vpn.connectionState(), Vpn::Connected);
+
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        for (const auto &name : { "amnezia.json", "amnezia_my.json" }) {
+            QFile file(folder.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write(R"([{"hostname":"192.0.2.1"}])") > 0);
+        }
+        auto *repo = m_coreController->m_appSettingsRepository;
+        repo->setRouteMode(RouteMode::VpnAllExceptSites);
+        repo->setSitesSplitTunnelingEnabled(true);
+        vpn.setRouteFolder(folder.path());
+        QSignalSpy imports(&vpn, &VpnConnection::routesImported);
+        vpn.reconnectToVpn();
+        QTRY_COMPARE_WITH_TIMEOUT(vpn.connectionState(), Vpn::Error, 10000);
+        QCOMPARE(imports.count(), 1);
+        QVERIFY(!imports.first().first().toByteArray().isEmpty());
+        QCOMPARE(vpn.starts, 6);
+        QCOMPARE(vpn.lastError(), ErrorCode::AmneziaServiceConnectionFailed);
+
+        vpn.connectToVpn("test", DockerContainer::WireGuard, config);
+        vpn.disconnectFromVpn();
+        QTest::qWait(2300);
+        QCOMPARE(vpn.starts, 7);
+        QCOMPARE(vpn.connectionState(), Vpn::Disconnected);
+
+        vpn.results = { Vpn::Unknown };
+        vpn.connectToVpn("test", DockerContainer::Awg2, config);
+        const auto timers = vpn.findChildren<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
+        int deadlines = 0;
+        for (auto *timer : timers) {
+            if (timer->isActive() && timer->isSingleShot()) {
+                timer->start(0);
+                ++deadlines;
+            }
+        }
+        QCOMPARE(deadlines, 1);
+        QTRY_COMPARE(vpn.connectionState(), Vpn::Error);
+        QCOMPARE(vpn.lastError(), ErrorCode::AmneziaServiceConnectionFailed);
+    }
+
     void routeReconnect()
     {
         if (!qEnvironmentVariableIsSet("AMNEZIA_OFFLINE_TEST"))
@@ -390,9 +549,28 @@ private slots:
         QTRY_COMPARE(vpn.starts, 3);
         QCOMPARE(vpn.connectionState(), Vpn::Connected);
         QVERIFY(vpn.config["splitTunnelSites"].toArray().contains("192.0.2.4"));
+        static thread_local VpnConnection *disconnectDuringCleanup = nullptr;
+        static QtMessageHandler previousHandler = nullptr;
+        previousHandler = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &message) {
+            if (disconnectDuringCleanup && message == "IpcClient::withInterface(): Service is not running") {
+                auto *connection = disconnectDuringCleanup;
+                disconnectDuringCleanup = nullptr;
+                QMetaObject::invokeMethod(connection, &VpnConnection::disconnectFromVpn, Qt::QueuedConnection);
+                QCoreApplication::processEvents();
+            }
+            if (previousHandler)
+                previousHandler(type, context, message);
+        });
+        const auto restoreHandler = qScopeGuard([] {
+            disconnectDuringCleanup = nullptr;
+            qInstallMessageHandler(previousHandler);
+        });
+
         vpn.importRoutes();
-        vpn.disconnectFromVpn();
-        QTest::qWait(40);
+        QCOMPARE(vpn.connectionState(), Vpn::Reconnecting);
+        disconnectDuringCleanup = &vpn;
+        QTRY_COMPARE(vpn.connectionState(), Vpn::Disconnected);
+        QVERIFY(!disconnectDuringCleanup);
         QCOMPARE(vpn.starts, 3);
         repo->setRouteMode(RouteMode::VpnOnlyForwardSites);
         vpn.importRoutes();

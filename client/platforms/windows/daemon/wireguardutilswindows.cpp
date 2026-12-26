@@ -11,10 +11,17 @@
 #include <ws2ipdef.h>
 
 #include <QFileInfo>
+#include <QCoreApplication>
+#include <algorithm>
 
 #include "leakdetector.h"
 #include "logger.h"
 #include "windowsfirewall.h"
+#ifdef AMNEZIA_PORTABLE
+#include "portableDnsGuard.h"
+#include "portableDnsPolicy.h"
+#include "dnsutilswindows.h"
+#endif
 
 #pragma comment(lib, "iphlpapi.lib")
 
@@ -126,6 +133,44 @@ bool WireguardUtilsWindows::addInterface(const InterfaceConfig& config) {
   m_ownedRoutes.clear();
   m_luid = luid.Value;
   m_routeMonitor = new WindowsRouteMonitor(luid.Value, this);
+#ifdef AMNEZIA_PORTABLE
+  const bool fullIPv4 = std::any_of(config.m_allowedIPAddressRanges.cbegin(),
+                                    config.m_allowedIPAddressRanges.cend(), [](const IPAddress& prefix) {
+    return prefix.type() == QAbstractSocket::IPv4Protocol && prefix.prefixLength() == 0;
+  });
+  const auto dir = QCoreApplication::applicationDirPath();
+  const bool internal = QFileInfo::exists(dir + "/internal-router.enabled");
+  if (fullIPv4 && !config.m_serverIpv4AddrIn.isEmpty() && internal) {
+    if (config.m_hopType == InterfaceConfig::SingleHop && !config.m_primaryDnsServer.isEmpty()) {
+      m_dnsGuard = std::make_unique<PortableDnsGuard>();
+      const DWORD error = m_dnsGuard->start(luid.Value);
+      if (error != ERROR_SUCCESS) {
+        logger.error() << "DNS protection failed" << error;
+        deleteInterface();
+        return false;
+      }
+      m_checkDns = PortableDns::managedPair(config.m_primaryDnsServer, config.m_secondaryDnsServer);
+      QStringList servers{config.m_primaryDnsServer, config.m_secondaryDnsServer};
+      if (config.m_primaryDnsServer == config.m_serverIpv4Gateway)
+        servers.append(config.m_serverIpv6Gateway);
+      if (m_checkDns) servers.append(QStringLiteral("8.8.8.8"));
+      QList<IPAddress> protectedHosts;
+      for (const auto& server : servers) {
+        const QHostAddress address(server);
+        if (!address.isNull() && server != config.m_serverIpv4AddrIn)
+          protectedHosts.append(IPAddress(address));
+      }
+      m_routeMonitor->protectResolvers(protectedHosts);
+    }
+    m_routeMonitor->setInternalRouter(IPAddress(config.m_serverIpv4AddrIn),
+      [this](ULONG index, const QSet<IPAddress>& sites) {
+        QString request = QStringLiteral("routes=1\n%1\n").arg(index);
+        for (const auto& site : sites)
+          request += site.address().toString() + '/' + QString::number(site.prefixLength()) + '\n';
+        return m_tunnel.uapiCommand(request) == "errno=0";
+      });
+  }
+#endif
 
   if (config.m_killSwitchEnabled) {
     // Enable the windows firewall
@@ -146,8 +191,27 @@ bool WireguardUtilsWindows::deleteInterface() {
 
   m_firewall->disableKillSwitch();
   m_tunnel.stop();
+#ifdef AMNEZIA_PORTABLE
+  m_dnsGuard.reset();
+  m_checkDns = false;
+#endif
   return true;
 }
+
+#ifdef AMNEZIA_PORTABLE
+void WireguardUtilsWindows::checkTunnelDns(DnsUtilsWindows* dns) {
+  if (!m_checkDns || !m_routeMonitor) return;
+  // The monitor owns the probe, so disconnect cancels outstanding timers and sockets.
+  const QHostAddress primary(QStringLiteral("100.64.0.1"));
+  const QHostAddress backup(QStringLiteral("8.8.4.4"));
+  new PortableDns::Probe(m_routeMonitor, primary, [this, dns, primary, backup](bool ok) {
+    const QHostAddress first = ok ? primary : QHostAddress(QStringLiteral("8.8.8.8"));
+    logger.info() << "Tunnel DNS validation probe" << ok << "selected" << first.toString();
+    if (!dns->updateResolversForLuid(m_luid, {first, backup}))
+      logger.error() << "DNS update failed, retaining backup";
+  });
+}
+#endif
 
 bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
   QByteArray publicKey =
@@ -194,7 +258,13 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
 
   if (config.m_killSwitchEnabled) {
     // Enable the windows firewall for this peer.
+#ifdef AMNEZIA_PORTABLE
+    auto peer = config;
+    if (m_checkDns) peer.m_allowedDnsServers.append(QStringLiteral("8.8.8.8"));
+    if (!m_firewall->enablePeerTraffic(peer)) return false;
+#else
     m_firewall->enablePeerTraffic(config);
+#endif
   }
   if (m_tunnel.uapiCommand(message) != "errno=0") {
     logger.error() << "Peer configuration failed";

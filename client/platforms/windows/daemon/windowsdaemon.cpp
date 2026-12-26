@@ -39,6 +39,7 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
   m_dnsutils = new DnsUtilsWindows(this);
 #ifdef AMNEZIA_PORTABLE
   m_splitTunnelManager.reset();
+  connect(this, &Daemon::connected, this, [this] { m_wgutils->checkTunnelDns(m_dnsutils); });
 #else
   m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
 #endif

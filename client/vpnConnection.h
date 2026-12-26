@@ -98,8 +98,17 @@ private:
     QString m_routeFolder;
     QTimer *m_routeRestart = nullptr;
     bool m_manualRestart = false;
-    bool reloadRoutes(bool manual);
+    bool reloadRoutes(bool manual, bool forceRestart = false);
+    bool refreshTunnel(bool manual, const QByteArray &digest);
+    bool m_refreshingTunnel = false;
+    void restartTunnel();
     void cancelRouteRestart();
+    bool usesWindowsTunnel() const;
+    void cancelTunnelStartup();
+    void failTunnelStartup();
+    QTimer m_tunnelDeadline { this };
+    QTimer m_tunnelRetry { this };
+    int m_tunnelRetries = 0;
 #endif
     QJsonObject m_vpnConfiguration;
     QJsonObject m_routeMode;

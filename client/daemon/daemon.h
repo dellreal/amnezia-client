@@ -40,6 +40,9 @@ class Daemon : public QObject {
   virtual bool activate(const InterfaceConfig& config);
   virtual bool deactivate(bool emitSignals = true);
   virtual QJsonObject getStatus();
+#ifdef Q_OS_WIN
+  bool refreshSites(const QJsonObject& request);
+#endif
 
   // Callback before any Activating measure is done
   virtual void prepareActivation(const InterfaceConfig& config, int inetAdapterIndex = 0) {
@@ -64,7 +67,7 @@ class Daemon : public QObject {
   bool maybeUpdateResolvers(const InterfaceConfig& config);
 #ifdef Q_OS_WIN
   std::function<bool()> m_cancelActivation;
-  bool addExclusionRoutes(const QStringList& addresses);
+  bool applySiteRoutes(const InterfaceConfig* replacement = nullptr);
 #endif
   bool addExclusionRoute(const IPAddress& address);
   bool delExclusionRoute(const IPAddress& address);

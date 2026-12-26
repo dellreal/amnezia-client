@@ -213,7 +213,6 @@ bool WindowsTunnelService::start(const QString& configData) {
   logger.debug() << "The tunnel service exited with status:"
                  << status.dwWin32ExitCode << "-" << exitCodeToFailure(&status);
 
-  emit backendFailure();
   return false;
 }
 
@@ -311,6 +310,9 @@ static bool waitForServiceStatus(SC_HANDLE service, DWORD expectedStatus) {
     if (status.dwCurrentState == expectedStatus) {
       return true;
     }
+
+    if (expectedStatus == SERVICE_RUNNING && status.dwCurrentState == SERVICE_STOPPED)
+      return false;
 
     logger.warning() << "The service is not in the right status yet.";
 

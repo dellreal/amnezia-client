@@ -293,6 +293,28 @@ void LocalSocketController::deactivate() {
   emit disconnected();
 }
 
+#ifdef Q_OS_WIN
+void LocalSocketController::refreshSites(QJsonObject request, bool probe, std::function<void(bool)> done) {
+  const int id = ++m_siteRequest;
+  m_siteReply = [this, done = std::move(done)](bool ok) {
+    QTimer::singleShot(0, this, [done, ok] { done(ok); });
+  };
+  m_initialRx = -1;
+  m_probeTimer.stop();
+  connect(&m_probeTimer, &QTimer::timeout, this, &LocalSocketController::checkStatus, Qt::UniqueConnection);
+  request.insert("id", id);
+  request.insert("type", "refreshSites");
+  request.insert("probe", probe);
+  QTimer::singleShot(10000, this, [this, id] {
+    if (id == m_siteRequest && m_siteReply) {
+      m_probeTimer.stop();
+      std::exchange(m_siteReply, {})(false);
+    }
+  });
+  write(request);
+}
+#endif
+
 void LocalSocketController::checkStatus() {
   logger.debug() << "Check status";
 
@@ -422,6 +444,19 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
     return;
   }
 
+#ifdef Q_OS_WIN
+  if (type == "sitesResult") {
+    if (!m_siteReply || obj.value("id").toInt() != m_siteRequest) return;
+    const bool ok = obj.value("ok").toBool();
+    if (!ok || !obj.value("probe").toBool()) {
+      std::exchange(m_siteReply, {})(ok);
+      return;
+    }
+    m_initialRx = obj.value("rx").toInteger();
+    m_probeTimer.start(1000);
+    return;
+  }
+#endif
   if (type == "status") {
 
     QJsonValue serverIpv4Gateway = obj.value("serverIpv4Gateway");
@@ -448,6 +483,12 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
       return;
     }
 
+#ifdef Q_OS_WIN
+    if (m_siteReply && m_initialRx >= 0 && rxBytes.toInteger() > m_initialRx) {
+      m_probeTimer.stop();
+      std::exchange(m_siteReply, {})(true);
+    }
+#endif
     emit statusUpdated(serverIpv4Gateway.toString(),
                        deviceIpv4Address.toString(), txBytes.toDouble(),
                        rxBytes.toDouble());

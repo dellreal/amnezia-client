@@ -111,6 +111,15 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
     return;
   }
 
+#ifdef Q_OS_WIN
+  if (type == "refreshSites") {
+    const bool ok = Daemon::instance()->refreshSites(obj);
+    const auto status = ok ? Daemon::instance()->getStatus() : QJsonObject{};
+    write(QJsonObject{{"type", "sitesResult"}, {"ok", status.value("connected").toBool()},
+                      {"id", obj.value("id")}, {"probe", obj.value("probe")}, {"rx", status.value("rxBytes")}});
+    return;
+  }
+#endif
   if (type == "activate") {
 #ifdef Q_OS_WIN
     recordConnectionStage("IPC receive");

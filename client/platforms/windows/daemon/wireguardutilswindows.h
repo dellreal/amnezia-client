@@ -6,6 +6,7 @@
 #define WIREGUARDUTILSWINDOWS_H
 
 #include <windows.h>
+#include <memory>
 
 #include <QHostAddress>
 #include <QObject>
@@ -16,6 +17,8 @@
 #include "windowsroutemonitor.h"
 #include "windowstunnelservice.h"
 
+class PortableDnsGuard;
+class DnsUtilsWindows;
 class WindowsFirewall;
 class WindowsRouteMonitor;
 
@@ -27,6 +30,10 @@ class WireguardUtilsWindows final : public WireguardUtils {
                                                        QObject* parent);
   ~WireguardUtilsWindows();
 
+#ifdef AMNEZIA_PORTABLE
+  void checkTunnelDns(DnsUtilsWindows* dns);
+  bool checkingDns() const override { return m_checkDns; }
+#endif
   bool interfaceExists() override { return m_tunnel.isRunning(); }
   QString interfaceName() override {
     return WireguardUtilsWindows::s_interfaceName();
@@ -47,6 +54,9 @@ class WireguardUtilsWindows final : public WireguardUtils {
   bool deleteRoutePrefix(const IPAddress& prefix) override;
 
   bool addExclusionRoute(const IPAddress& prefix) override;
+  bool setSiteRoutes(const QList<IPAddress>& sites, const std::function<bool()>& cancelled) override {
+    return m_routeMonitor && m_routeMonitor->setSiteRoutes(sites, cancelled);
+  }
   bool addExclusionRoutes(const QList<IPAddress>& prefixes,
                           const std::function<bool()>& cancelled) override;
   bool deleteExclusionRoute(const IPAddress& prefix) override;
@@ -60,6 +70,10 @@ class WireguardUtilsWindows final : public WireguardUtils {
   WireguardUtilsWindows(QObject* parent, WindowsFirewall* fw);
   void buildMibForwardRow(const IPAddress& prefix, void* row);
 
+#ifdef AMNEZIA_PORTABLE
+  std::unique_ptr<PortableDnsGuard> m_dnsGuard;
+  bool m_checkDns = false;
+#endif
   QSet<IPAddress> m_ownedRoutes;
   quint64 m_luid = 0;
   WindowsTunnelService m_tunnel;

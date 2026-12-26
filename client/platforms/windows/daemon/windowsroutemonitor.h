@@ -13,6 +13,7 @@
 
 #include <functional>
 #include <QHash>
+#include <QSet>
 #include <QMap>
 #include <QObject>
 
@@ -26,12 +27,20 @@ class WindowsRouteMonitor final : public QObject {
   ~WindowsRouteMonitor();
 
   void setDetaultRouteCapture(bool enable);
+  void protectResolvers(const QList<IPAddress>& resolvers) { m_resolvers = resolvers; }
+  using RouteSink = std::function<bool(ULONG, const QSet<IPAddress>&)>;
+  void setInternalRouter(const IPAddress& peer, RouteSink sink) {
+    m_peer = peer;
+    m_sink = std::move(sink);
+  }
 
+  bool setSiteRoutes(const QList<IPAddress>& prefixes,
+                     const std::function<bool()>& cancelled = {});
   bool addExclusionRoute(const IPAddress& prefix);
   bool addExclusionRoutes(const QList<IPAddress>& prefixes,
                           const std::function<bool()>& cancelled = {});
   bool deleteExclusionRoute(const IPAddress& prefix);
-  void flushExclusionRoutes() { m_references.clear(); flushRouteTable(m_exclusionRoutes); };
+  void flushExclusionRoutes() { m_sites.clear(); m_installedSites.clear(); m_references.clear(); flushRouteTable(m_exclusionRoutes); };
 
   bool ownsExclusion(const MIB_IPFORWARD_ROW2& row) const;
   quint64 getLuid() const { return m_luid; }
@@ -41,6 +50,21 @@ class WindowsRouteMonitor final : public QObject {
   void scheduleRefresh();
 
  private:
+  QList<IPAddress> m_resolvers;
+  RouteSink m_sink;
+  IPAddress m_peer;
+  ULONG m_egress = 0;
+  QSet<IPAddress> m_internalSites;
+  ULONG partitionRoutes(const MIB_IPFORWARD_TABLE2* table, QSet<IPAddress>& native,
+                        QSet<IPAddress>& internal) const;
+  void filterRoutes(MIB_IPFORWARD_TABLE2* table, bool checkMissing = false);
+  bool installRoutes(const QList<IPAddress>& prefixes, const std::function<bool()>& cancelled,
+                     MIB_IPFORWARD_TABLE2* snapshot);
+  bool reconcileSites(const QList<IPAddress>& sites, MIB_IPFORWARD_TABLE2* table,
+                      const std::function<bool()>& cancelled);
+  QList<IPAddress> m_sites;
+  QSet<IPAddress> m_installedSites;
+  bool m_batchRemoval = false;
   bool isRouteExcluded(const IP_ADDRESS_PREFIX* dest) const;
   static bool routeContainsDest(const IP_ADDRESS_PREFIX* route,
                                 const IP_ADDRESS_PREFIX* dest);

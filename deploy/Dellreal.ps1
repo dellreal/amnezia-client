@@ -2,13 +2,14 @@
 param(
     [ValidateSet('Both','Installer','Portable')]
     [string]$Variant = 'Both',
+    [switch]$ClassicPortable,
     [string]$Settings = (Join-Path $env:LOCALAPPDATA 'Dellreal\AmneziaVPN\build.json')
 )
 
 if (!$IsWindows -or $PSVersionTable.PSVersion.Major -lt 7) { throw 'Use PowerShell 7 on Windows' }
 $root = Split-Path $PSScriptRoot
 $Settings = (Resolve-Path -LiteralPath $Settings -ErrorAction Stop).Path
-$gatewayFields = @()
+. "$PSScriptRoot/Gateway.ps1"
 $initialEnvironment = [Environment]::GetEnvironmentVariables('Process')
 
 function Invoke-BuildStep([string]$Log, [string]$Program, [string[]]$Params) {
@@ -93,6 +94,10 @@ function Package-Portable {
     $out = "$build\portable"
     $folder = Join-Path $release 'AmneziaPortable'
     Invoke-BuildStep "$build\portable-stage.txt" cmake @('--install', $out, '--config', 'Release', '--component', 'AmneziaVPN', '--prefix', $folder)
+    Assert-DellrealGateway "$folder/AmneziaPortable.exe" $local.Gateway
+    if (!$ClassicPortable) {
+        & "$root/recipes/awg-windows/router/build-router.ps1" -Destination $folder
+    }
     foreach ($file in 'AmneziaPortable.exe','AmneziaPortable-helper.exe') {
         Set-DellrealSignature "$folder\$file"
     }
@@ -141,12 +146,7 @@ try {
     $env:MultiProcMaxCount = '5'
     $env:MSBUILDDISABLENODEREUSE = '1'
     $env:SIGNTOOL_SUBJECT_NAME = $null
-    $gatewayFields = 'PROD_AGW_PUBLIC_KEY_B64','PROD_S3_ENDPOINT','FALLBACK_S3_ENDPOINT','PREM_V1_ENDPOINT','FREE_V2_ENDPOINT','SANDBOX_AGW_PUBLIC_KEY_B64','SANDBOX_AGW_ENDPOINT','SANDBOX_S3_ENDPOINT'
-    foreach ($name in $gatewayFields) {
-        $value = $local.Gateway.$name
-        if (!$value -or $value -match '[^a-zA-Z0-9:/.,_ =+-]') { throw "Missing or invalid gateway setting $name" }
-        [Environment]::SetEnvironmentVariable($name, $value, 'Process')
-    }
+    Import-DellrealGateway $local.Gateway
     $build = Join-Path $root 'build\x64'
     [IO.Directory]::CreateDirectory($build) | Out-Null
     $version = [regex]::Match([IO.File]::ReadAllText("$root\CMakeLists.txt"),'set\(AMNEZIAVPN_VERSION ([0-9.]+) ').Groups[1].Value

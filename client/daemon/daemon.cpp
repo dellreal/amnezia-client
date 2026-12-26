@@ -150,11 +150,8 @@ bool Daemon::activate(const InterfaceConfig& config) {
 #endif
   // Configure routing for excluded addresses.
 #ifdef Q_OS_WIN
-  if (!addExclusionRoutes(config.m_excludedAddresses)) return false;
-  auto rollbackExclusions = qScopeGuard([&] {
-    for (const auto& address : config.m_excludedAddresses)
-      delExclusionRoute(IPAddress(address));
-  });
+  if (!applySiteRoutes(&config)) return false;
+  auto rollbackExclusions = qScopeGuard([&] { applySiteRoutes(); });
 #else
   for (const QString& i : config.m_excludedAddresses) {
     addExclusionRoute(IPAddress(i));
@@ -235,6 +232,10 @@ bool Daemon::maybeUpdateResolvers(const InterfaceConfig& config) {
       resolvers.append(QHostAddress(config.m_serverIpv6Gateway));
     }
 
+#if defined(Q_OS_WIN) && defined(AMNEZIA_PORTABLE)
+    // Until the tunnel resolver passes the probe, use only the profile's backup.
+    if (wgutils()->checkingDns()) resolvers = {QHostAddress(config.m_secondaryDnsServer)};
+#endif
     if (!dnsutils()->updateResolvers(wgutils()->interfaceName(), resolvers)) {
       return false;
     }
@@ -265,17 +266,34 @@ bool Daemon::parseStringList(const QJsonObject& obj, const QString& name,
 }
 
 #ifdef Q_OS_WIN
-bool Daemon::addExclusionRoutes(const QStringList& addresses) {
-  QHash<IPAddress, int> increments;
-  QList<IPAddress> pending;
-  for (const auto& address : addresses) {
-    IPAddress prefix(address);
-    if (++increments[prefix] == 1 && !m_excludedAddrSet.contains(prefix))
-      pending.append(prefix);
+bool Daemon::applySiteRoutes(const InterfaceConfig* replacement) {
+  QList<IPAddress> sites;
+  auto append = [&](const InterfaceConfig& config) {
+    for (const auto& address : config.m_excludedAddresses)
+      sites.append(IPAddress(address));
+  };
+  for (const auto& connection : std::as_const(m_connections)) {
+    if (!replacement || connection.m_config.m_hopType != replacement->m_hopType)
+      append(connection.m_config);
   }
-  if (!pending.isEmpty() && !wgutils()->addExclusionRoutes(pending, m_cancelActivation)) return false;
-  for (auto it = increments.cbegin(); it != increments.cend(); ++it)
-    m_excludedAddrSet[it.key()] += it.value();
+  if (replacement) append(*replacement);
+  return wgutils()->setSiteRoutes(sites, replacement ? m_cancelActivation : std::function<bool()>{});
+}
+
+bool Daemon::refreshSites(const QJsonObject& request) {
+  if (m_connections.size() != 1 || !wgutils()->interfaceExists()) return false;
+  auto& config = m_connections.first().m_config;
+  if (config.m_serverPublicKey != request.value("peer").toString()) return false;
+  if (!request.contains("sites")) return true;
+  QStringList sites;
+  if (!parseStringList(request, "sites", sites)) return false;
+  sites.prepend(config.m_serverIpv4AddrIn);
+  if (sites == config.m_excludedAddresses) return true;
+  if (config.m_killSwitchEnabled) return false;
+  auto next = config;
+  next.m_excludedAddresses = sites;
+  if (!applySiteRoutes(&next)) return false;
+  config.m_excludedAddresses = sites;
   return true;
 }
 #endif
@@ -599,6 +617,13 @@ bool Daemon::supportServerSwitching(const InterfaceConfig& config) const {
   }
   const InterfaceConfig& current =
       m_connections.value(config.m_hopType).m_config;
+#if defined(Q_OS_WIN) && defined(AMNEZIA_PORTABLE)
+  // Recreate the interface and its DNS policy when switching profiles.
+  if (current.m_primaryDnsServer != config.m_primaryDnsServer ||
+      current.m_secondaryDnsServer != config.m_secondaryDnsServer ||
+      current.m_serverIpv4AddrIn != config.m_serverIpv4AddrIn ||
+      current.m_allowedIPAddressRanges != config.m_allowedIPAddressRanges) return false;
+#endif
 
   return current.m_privateKey == config.m_privateKey &&
          current.m_deviceIpv4Address == config.m_deviceIpv4Address &&
@@ -618,11 +643,8 @@ bool Daemon::switchServer(const InterfaceConfig& config) {
 
   // Configure routing for new excluded addresses.
 #ifdef Q_OS_WIN
-  if (!addExclusionRoutes(config.m_excludedAddresses)) return false;
-  auto rollbackExclusions = qScopeGuard([&] {
-    for (const auto& address : config.m_excludedAddresses)
-      delExclusionRoute(IPAddress(address));
-  });
+  if (!applySiteRoutes(&config)) return false;
+  auto rollbackExclusions = qScopeGuard([&] { applySiteRoutes(); });
 #else
   for (const QString& i : config.m_excludedAddresses) {
     addExclusionRoute(IPAddress(i));
@@ -669,13 +691,10 @@ bool Daemon::switchServer(const InterfaceConfig& config) {
   rollbackExclusions.dismiss();
 #endif
   // Remove routing entries for the old peer.
-  for (const QString& i : lastConfig.m_excludedAddresses) {
-#ifdef Q_OS_WIN
-    delExclusionRoute(IPAddress(i));
-#else
+#ifndef Q_OS_WIN
+  for (const QString& i : lastConfig.m_excludedAddresses)
     delExclusionRoute(QHostAddress(i));
 #endif
-  }
   for (const IPAddress& ip : lastConfig.m_allowedIPAddressRanges) {
     if (!config.m_allowedIPAddressRanges.contains(ip)) {
       wgutils()->deleteRoutePrefix(ip);
